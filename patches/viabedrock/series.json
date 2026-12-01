@@ -1,7 +1,5 @@
 {
-  "setup": [
-    "0001-stackanvil-branding.patch"
-  ],
+  "setup": ["0001-stackanvil-branding.patch"],
   "upstreamable": [
     {
       "file": "0001-update-bedrock-to-1-26-60.patch",
@@ -2257,6 +2255,10 @@
     {
       "file": "0209-port-player-data-and-client-spoofing.patch",
       "reason": "Local fork features: forward player names and health to Java entities and expose per-connection device, input and identity settings for the ViaProxy UI."
+    },
+    {
+      "file": "0210-restore-lz4-support-for-older-cpus.patch",
+      "reason": "Keep the local stack compatible with older CPUs: lz4-java 1.14.1 restores the native x86-64 baseline and avoids SIGILL during xxHash initialization."
     }
   ]
 }

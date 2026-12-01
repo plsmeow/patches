@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: plsmeow <fireping2011@gmail.com>
+Date: Tue, 1 Dec 2026 18:31:40 +0500
+Subject: [PATCH] fix(deps): restore LZ4 support for older CPUs
+
+Use lz4-java 1.14.1, whose native libraries restore the x86-64 CPU baseline.
+Avoid SIGILL in XXH32 during Bedrock blob cache initialization on CPUs without AVX2/BMI2.
+https://github.com/yawkat/lz4-java/issues/186
+---
+ build.gradle | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/build.gradle b/build.gradle
+index 6a9e3c59..5b7c845a 100644
+--- a/build.gradle
++++ b/build.gradle
+@@ -161,7 +161,7 @@ dependencies {
+     implementation "commons-io:commons-io:2.20.0"
+     api "com.vdurmont:semver4j:3.1.0"
+     api "com.mojang:brigadier:1.3.10"
+-    api "at.yawk.lz4:lz4-java:1.13.0"
++    api "at.yawk.lz4:lz4-java:1.14.1"
+     api("com.github.oryxel1.CubeConverter:vv-json:1.3.2") {
+         transitive = false
+     }
