@@ -8,19 +8,19 @@
     "baseSha": "b639a48547675c8c2b35617f42a6c2ed14bbb8f5",
     "java": "17",
     "publication": "Maven",
-    "buildTask": "build",
+    "buildTask": "assemble",
     "artifactProject": ":vv-json"
   },
   "viabedrock": {
     "dependsOn": ["cubeconverter"],
     "upstream": "ViaVersionAddons/ViaBedrock",
-    "fork": "StackAnvil/ViaBedrock",
+    "fork": "plsmeow/ViaBedrock",
     "prAssignees": ["RaphiMC", "Exterminate5573"],
     "baseBranch": "main",
     "baseSha": "99f810ede0b2a6c2b0419c91cb5d55a7422f4d29",
     "java": "25",
     "publication": "MavenJava",
-    "buildTask": "build"
+    "buildTask": "assemble"
   },
   "viafabricplus-bedrock": {
     "dependsOn": ["viabedrock"],
@@ -36,12 +36,12 @@
   "viaproxy": {
     "dependsOn": ["viabedrock"],
     "upstream": "ViaVersion/ViaProxy",
-    "fork": "StackAnvil/ViaProxy",
+    "fork": "plsmeow/ViaProxy",
     "prAssignees": ["RaphiMC"],
     "baseBranch": "main",
     "baseSha": "4a695e06e5a29c26ac8d3b08ef3c3e6926fefbbb",
     "java": "25",
     "publication": "MavenJava",
-    "buildTask": "build"
+    "buildTask": "assemble"
   }
 }
