@@ -1,0 +1,349 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: plsmeow <fireping2011@gmail.com>
+Date: Tue, 1 Dec 2026 18:03:38 +0500
+Subject: [PATCH] feat(bedrock): add client spoofing settings tab
+
+- Port the local ViaBedrock settings UI with identity controls and persistence.
+- Preserve the UI Settings tab and Advanced configuration application.
+
+diff --git a/src/main/java/net/raphimc/viaproxy/ui/ViaProxyWindow.java b/src/main/java/net/raphimc/viaproxy/ui/ViaProxyWindow.java
+index 191bcb6346b4f3b2f3c78a3bbbea8327ba1e3ede..509444fe4f4388b91fd4210be184c47e8910eb96 100644
+--- a/src/main/java/net/raphimc/viaproxy/ui/ViaProxyWindow.java
++++ b/src/main/java/net/raphimc/viaproxy/ui/ViaProxyWindow.java
+@@ -51,6 +51,7 @@ public class ViaProxyWindow extends JFrame {
+     public final AdvancedTab advancedTab = new AdvancedTab(this);
+     public final AccountsTab accountsTab = new AccountsTab(this);
+     public final RealmsTab realmsTab = new RealmsTab(this);
++    public final ViaBedrockTab viaBedrockTab = new ViaBedrockTab(this);
+     public final UISettingsTab uiSettingsTab = new UISettingsTab(this);
+ 
+     private ImageIcon icon;
+diff --git a/src/main/java/net/raphimc/viaproxy/ui/impl/GeneralTab.java b/src/main/java/net/raphimc/viaproxy/ui/impl/GeneralTab.java
+index 6783689d7a2dee94bbc3e0097a85268763e409a6..743d6e8ea5f7970e8167ea46149b816d63810f04 100644
+--- a/src/main/java/net/raphimc/viaproxy/ui/impl/GeneralTab.java
++++ b/src/main/java/net/raphimc/viaproxy/ui/impl/GeneralTab.java
+@@ -294,6 +294,7 @@ public class GeneralTab extends UITab {
+                     }
+                     this.applyGuiState();
+                     this.viaProxyWindow.advancedTab.applyGuiState();
++                    this.viaProxyWindow.viaBedrockTab.applyGuiState();
+                     ViaProxy.getConfig().save();
+                     ViaProxy.getSaveManager().save();
+                 } catch (Throwable t) {
+diff --git a/src/main/java/net/raphimc/viaproxy/ui/impl/ViaBedrockTab.java b/src/main/java/net/raphimc/viaproxy/ui/impl/ViaBedrockTab.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..b716c53028b25718f56a7b6f2a950f50d905191c
+--- /dev/null
++++ b/src/main/java/net/raphimc/viaproxy/ui/impl/ViaBedrockTab.java
+@@ -0,0 +1,217 @@
++package net.raphimc.viaproxy.ui.impl;
++
++import net.lenni0451.commons.swing.GBC;
++import net.lenni0451.lambdaevents.EventHandler;
++import net.raphimc.viabedrock.api.ViaBedrockClientSettings;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.UiProfile;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.BuildPlatform;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ClientPlayMode;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.InputMode;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.NewInteractionModel;
++import net.raphimc.viaproxy.ViaProxy;
++import net.raphimc.viaproxy.ui.I18n;
++import net.raphimc.viaproxy.ui.UITab;
++import net.raphimc.viaproxy.ui.ViaProxyWindow;
++import net.raphimc.viaproxy.ui.events.UICloseEvent;
++
++import javax.swing.*;
++import java.awt.*;
++import java.security.SecureRandom;
++import java.util.Base64;
++import java.util.HexFormat;
++import java.util.LinkedHashMap;
++import java.util.Map;
++import java.util.UUID;
++
++import static net.raphimc.viaproxy.ui.ViaProxyWindow.BORDER_PADDING;
++
++public class ViaBedrockTab extends UITab {
++
++    private JCheckBox spoofEnabled;
++    private JTextField deviceModel;
++    private JComboBox<BuildPlatform> devicePlatform;
++    private JComboBox<UiProfile> uiProfile;
++    private JComboBox<InputMode> inputMode;
++    private JComboBox<ClientPlayMode> playMode;
++    private JComboBox<NewInteractionModel> interactionModel;
++    private Map<String, JTextField> identityFields;
++
++    public ViaBedrockTab(final ViaProxyWindow frame) {
++        super(frame, "viabedrock");
++    }
++
++    @Override
++    protected void init(final JPanel contentPane) {
++        contentPane.setLayout(new BorderLayout());
++
++        final String savedDeviceId = ViaProxy.getSaveManager().uiSave.get("viabedrock_device_id");
++        if (savedDeviceId != null) {
++            try {
++                ViaBedrockClientSettings.setSpoofedDeviceId(Base64.getDecoder().decode(savedDeviceId));
++            } catch (final IllegalArgumentException ignored) {
++            }
++        }
++        final String savedClientRandomId = ViaProxy.getSaveManager().uiSave.get("viabedrock_client_random_id");
++        if (savedClientRandomId != null) {
++            try {
++                ViaBedrockClientSettings.setSpoofedClientRandomId(Long.parseLong(savedClientRandomId));
++            } catch (final NumberFormatException ignored) {
++            }
++        }
++        ViaProxy.getSaveManager().uiSave.put("viabedrock_device_id", Base64.getEncoder().encodeToString(ViaBedrockClientSettings.getSpoofedDeviceId()));
++        ViaProxy.getSaveManager().uiSave.put("viabedrock_client_random_id", String.valueOf(ViaBedrockClientSettings.getSpoofedClientRandomId()));
++        ViaProxy.getSaveManager().save();
++
++        final JPanel body = new JPanel(new GridBagLayout());
++        int gridy = 0;
++
++        this.spoofEnabled = new JCheckBox(I18n.get("tab.viabedrock.spoof.label"));
++        this.spoofEnabled.setToolTipText(I18n.get("tab.viabedrock.spoof.tooltip"));
++        ViaProxy.getSaveManager().uiSave.loadCheckBox("viabedrock_spoof", this.spoofEnabled);
++        GBC.create(body).grid(0, gridy++).width(2).insets(BORDER_PADDING, BORDER_PADDING, BORDER_PADDING, BORDER_PADDING).anchor(GBC.WEST).add(this.spoofEnabled);
++        final JButton random = new JButton(I18n.get("tab.viabedrock.random.label"));
++        random.setToolTipText(I18n.get("tab.viabedrock.random.tooltip"));
++        random.addActionListener(event -> this.randomizeIdentity());
++        GBC.create(body).grid(1, gridy++).insets(4, BORDER_PADDING, 4, BORDER_PADDING).anchor(GBC.EAST).add(random);
++        final JLabel deviceModelLabel = new JLabel(I18n.get("tab.viabedrock.device_model.label"));
++        this.deviceModel = new JTextField(ViaBedrockClientSettings.getDeviceModel());
++        this.deviceModel.setColumns(14);
++        this.deviceModel.setToolTipText(I18n.get("tab.viabedrock.device_model.tooltip"));
++        ViaProxy.getSaveManager().uiSave.loadTextField("viabedrock_device_model", this.deviceModel);
++        GBC.create(body).grid(0, gridy).insets(4, BORDER_PADDING, 4, BORDER_PADDING).anchor(GBC.WEST).add(deviceModelLabel);
++        GBC.create(body).grid(1, gridy++).weightx(1).insets(4, BORDER_PADDING, 4, BORDER_PADDING).fill(GBC.HORIZONTAL).add(this.deviceModel);
++
++        this.devicePlatform = new JComboBox<>(new BuildPlatform[]{BuildPlatform.Google, BuildPlatform.Win32, BuildPlatform.iOS, BuildPlatform.Linux, BuildPlatform.OSX, BuildPlatform.Amazon, BuildPlatform.Sony, BuildPlatform.Nintendo, BuildPlatform.Xbox});
++        this.devicePlatform.setSelectedItem(BuildPlatform.Win32);
++        this.addCombo(body, gridy++, "tab.viabedrock.device_platform.label", "viabedrock_device_platform", this.devicePlatform);
++        this.uiProfile = new JComboBox<>(new UiProfile[]{UiProfile.Pocket, UiProfile.Classic, UiProfile.None});
++        this.uiProfile.setSelectedItem(UiProfile.Classic);
++        this.addCombo(body, gridy++, "tab.viabedrock.ui_profile.label", "viabedrock_ui_profile", this.uiProfile);
++        this.inputMode = new JComboBox<>(new InputMode[]{InputMode.Mouse, InputMode.Touch, InputMode.GamePad});
++        this.addCombo(body, gridy++, "tab.viabedrock.input_mode.label", "viabedrock_input_mode", this.inputMode);
++        this.playMode = new JComboBox<>(new ClientPlayMode[]{ClientPlayMode.Screen, ClientPlayMode.Normal});
++        this.playMode.setSelectedItem(ClientPlayMode.Normal);
++        this.addCombo(body, gridy++, "tab.viabedrock.play_mode.label", "viabedrock_play_mode", this.playMode);
++        this.interactionModel = new JComboBox<>(new NewInteractionModel[]{NewInteractionModel.Touch, NewInteractionModel.Crosshair, NewInteractionModel.Classic});
++        this.interactionModel.setSelectedItem(NewInteractionModel.Crosshair);
++        this.addCombo(body, gridy, "tab.viabedrock.interaction_model.label", "viabedrock_interaction_model", this.interactionModel);
++
++        this.identityFields = new LinkedHashMap<>();
++        this.addText(body, ++gridy, "device_id_override", ViaBedrockClientSettings.getDeviceIdOverride());
++        this.addText(body, ++gridy, "client_random_id", String.valueOf(ViaBedrockClientSettings.getSpoofedClientRandomId()));
++        this.addText(body, ++gridy, "self_signed_id", "");
++        this.addText(body, ++gridy, "offline_xuid", ViaBedrockClientSettings.getOfflineXuid());
++        this.addText(body, ++gridy, "platform_online_id", ViaBedrockClientSettings.getPlatformOnlineId());
++        this.addText(body, ++gridy, "platform_offline_id", ViaBedrockClientSettings.getPlatformOfflineId());
++        this.addText(body, ++gridy, "third_party_name", ViaBedrockClientSettings.getThirdPartyName());
++        this.addText(body, ++gridy, "language_code", ViaBedrockClientSettings.getLanguageCode());
++        this.addText(body, ++gridy, "skin_id", ViaBedrockClientSettings.getSkinId());
++        this.addText(body, ++gridy, "profile_hash", ViaBedrockClientSettings.getProfileHash());
++
++        final JTextArea warning = new JTextArea(I18n.get("tab.viabedrock.warning"), 4, 20);
++        warning.setEditable(false);
++        warning.setLineWrap(true);
++        warning.setWrapStyleWord(true);
++        warning.setOpaque(false);
++        warning.setFont(UIManager.getFont("Label.font"));
++        GBC.create(body).grid(0, gridy + 1).width(2).weightx(1).insets(BORDER_PADDING, BORDER_PADDING, 0, BORDER_PADDING).fill(GBC.HORIZONTAL).anchor(GBC.NORTHWEST).add(warning);
++        contentPane.add(new JScrollPane(body), BorderLayout.CENTER);
++        GBC.create(body).grid(0, gridy + 2).width(2).weight(1, 1).fill(GBC.BOTH).add(Box.createGlue());
++
++        this.applyGuiState();
++    }
++
++    private void randomizeIdentity() {
++        final SecureRandom random = new SecureRandom();
++        final byte[] deviceId = new byte[32];
++        final byte[] profileHash = new byte[32];
++        random.nextBytes(deviceId);
++        random.nextBytes(profileHash);
++        this.identityFields.get("device_id_override").setText(ViaBedrockClientSettings.formatDeviceId((BuildPlatform) this.devicePlatform.getSelectedItem(), deviceId));
++        this.identityFields.get("client_random_id").setText(Long.toString(random.nextLong(1, Long.MAX_VALUE)));
++        this.identityFields.get("self_signed_id").setText(UUID.randomUUID().toString());
++        this.identityFields.get("offline_xuid").setText(Long.toString(random.nextLong(1, Long.MAX_VALUE)));
++        this.identityFields.get("platform_online_id").setText(Long.toString(random.nextLong(1, Long.MAX_VALUE)));
++        this.identityFields.get("platform_offline_id").setText(UUID.randomUUID().toString());
++        this.identityFields.get("third_party_name").setText("Player" + HexFormat.of().formatHex(deviceId, 0, 4));
++        this.identityFields.get("skin_id").setText(UUID.randomUUID().toString());
++        this.identityFields.get("profile_hash").setText(HexFormat.of().formatHex(profileHash));
++        ViaBedrockClientSettings.setSpoofedDeviceId(deviceId);
++        ViaProxy.getSaveManager().uiSave.put("viabedrock_device_id", Base64.getEncoder().encodeToString(deviceId));
++        this.applyGuiState();
++        ViaProxy.getSaveManager().save();
++    }
++
++    private void addText(final JPanel body, final int gridy, final String key, final String defaultValue) {
++        final JTextField field = new JTextField(defaultValue, 14);
++        field.setToolTipText(I18n.get("tab.viabedrock." + key + ".tooltip"));
++        ViaProxy.getSaveManager().uiSave.loadTextField("viabedrock_" + key, field);
++        this.identityFields.put(key, field);
++        final JLabel label = new JLabel(I18n.get("tab.viabedrock." + key + ".label"));
++        label.setLabelFor(field);
++        GBC.create(body).grid(0, gridy).insets(4, BORDER_PADDING, 4, BORDER_PADDING).anchor(GBC.WEST).add(label);
++        GBC.create(body).grid(1, gridy).weightx(1).insets(4, BORDER_PADDING, 4, BORDER_PADDING).fill(GBC.HORIZONTAL).add(field);
++    }
++
++    private <T> void addCombo(final JPanel body, final int gridy, final String labelKey, final String saveKey, final JComboBox<T> comboBox) {
++        final JLabel label = new JLabel(I18n.get(labelKey));
++        ViaProxy.getSaveManager().uiSave.loadComboBox(saveKey, comboBox);
++        GBC.create(body).grid(0, gridy).insets(4, BORDER_PADDING, 4, BORDER_PADDING).anchor(GBC.WEST).add(label);
++        GBC.create(body).grid(1, gridy).weightx(1).insets(4, BORDER_PADDING, 4, BORDER_PADDING).fill(GBC.HORIZONTAL).add(comboBox);
++    }
++
++    @EventHandler(events = UICloseEvent.class)
++    public void applyGuiState() {
++        if (this.spoofEnabled.isSelected()) {
++            final long clientRandomId;
++            final UUID selfSignedId;
++            try {
++                clientRandomId = Long.parseLong(this.identityFields.get("client_random_id").getText().trim());
++                if (clientRandomId <= 0) {
++                    throw new IllegalArgumentException();
++                }
++            } catch (final IllegalArgumentException e) {
++                throw new IllegalArgumentException(I18n.get("tab.viabedrock.client_random_id.invalid"));
++            }
++            final String selfSignedIdText = this.identityFields.get("self_signed_id").getText().trim();
++            try {
++                selfSignedId = selfSignedIdText.isEmpty() ? null : UUID.fromString(selfSignedIdText);
++                if (selfSignedId != null && !selfSignedId.toString().equalsIgnoreCase(selfSignedIdText)) {
++                    throw new IllegalArgumentException();
++                }
++            } catch (final IllegalArgumentException e) {
++                throw new IllegalArgumentException(I18n.get("tab.viabedrock.self_signed_id.invalid"));
++            }
++            try {
++                ViaBedrockClientSettings.setOfflineXuid(this.identityFields.get("offline_xuid").getText());
++            } catch (final IllegalArgumentException e) {
++                throw new IllegalArgumentException(I18n.get("tab.viabedrock.offline_xuid.invalid"));
++            }
++            ViaBedrockClientSettings.setSpoofedClientRandomId(clientRandomId);
++            ViaBedrockClientSettings.setSelfSignedId(selfSignedId);
++            ViaBedrockClientSettings.setDeviceIdOverride(this.identityFields.get("device_id_override").getText());
++            ViaBedrockClientSettings.setPlatformOnlineId(this.identityFields.get("platform_online_id").getText());
++            ViaBedrockClientSettings.setPlatformOfflineId(this.identityFields.get("platform_offline_id").getText());
++            ViaBedrockClientSettings.setThirdPartyName(this.identityFields.get("third_party_name").getText());
++            ViaBedrockClientSettings.setLanguageCode(this.identityFields.get("language_code").getText());
++            ViaBedrockClientSettings.setSkinId(this.identityFields.get("skin_id").getText());
++            ViaBedrockClientSettings.setProfileHash(this.identityFields.get("profile_hash").getText());
++        }
++        ViaBedrockClientSettings.setSpoofEnabled(this.spoofEnabled.isSelected());
++        ViaBedrockClientSettings.setDeviceModel(this.deviceModel.getText());
++        ViaBedrockClientSettings.setDevicePlatform((BuildPlatform) this.devicePlatform.getSelectedItem());
++        ViaBedrockClientSettings.setUiProfile((UiProfile) this.uiProfile.getSelectedItem());
++        ViaBedrockClientSettings.setInputMode((InputMode) this.inputMode.getSelectedItem());
++        ViaBedrockClientSettings.setPlayMode((ClientPlayMode) this.playMode.getSelectedItem());
++        ViaBedrockClientSettings.setInteractionModel((NewInteractionModel) this.interactionModel.getSelectedItem());
++
++        ViaProxy.getSaveManager().uiSave.put("viabedrock_spoof", String.valueOf(this.spoofEnabled.isSelected()));
++        ViaProxy.getSaveManager().uiSave.put("viabedrock_device_model", this.deviceModel.getText());
++        ViaProxy.getSaveManager().uiSave.put("viabedrock_device_platform", String.valueOf(this.devicePlatform.getSelectedIndex()));
++        ViaProxy.getSaveManager().uiSave.put("viabedrock_ui_profile", String.valueOf(this.uiProfile.getSelectedIndex()));
++        ViaProxy.getSaveManager().uiSave.put("viabedrock_input_mode", String.valueOf(this.inputMode.getSelectedIndex()));
++        ViaProxy.getSaveManager().uiSave.put("viabedrock_play_mode", String.valueOf(this.playMode.getSelectedIndex()));
++        ViaProxy.getSaveManager().uiSave.put("viabedrock_interaction_model", String.valueOf(this.interactionModel.getSelectedIndex()));
++        this.identityFields.forEach((key, field) -> ViaProxy.getSaveManager().uiSave.put("viabedrock_" + key, field.getText().trim()));
++    }
++}
+diff --git a/src/main/resources/assets/viaproxy/language/en_US.properties b/src/main/resources/assets/viaproxy/language/en_US.properties
+index c80445b1ba0823081fb9d9566b1e7641dd816150..fc10228761338b64fa03b00eac7823df93720cdc 100644
+--- a/src/main/resources/assets/viaproxy/language/en_US.properties
++++ b/src/main/resources/assets/viaproxy/language/en_US.properties
+@@ -82,6 +82,42 @@ tab.realms.joining=Joining...
+ tab.realms.accept_tos=To use Minecraft Realms you have to accept the Terms of Service: %s
+ tab.realms.expired=This Realm is expired
+ tab.realms.incompatible=This Realms Minecraft version is too old or too new
++tab.viabedrock.name=ViaBedrock
++tab.viabedrock.spoof.label=Enable client spoofing
++tab.viabedrock.spoof.tooltip=Changes client-reported Bedrock login data and input settings. Disabled preserves the original ViaBedrock values.
++tab.viabedrock.random.label=Random
++tab.viabedrock.random.tooltip=Generate and save new device, client, platform, skin, profile, self-signed IDs, name and offline XUID. Keeps platform, model, language and input settings. Applies to new connections with spoofing enabled; authenticated XUID is unchanged.
++tab.viabedrock.device_model.label=Device model:
++tab.viabedrock.device_model.tooltip=Device model sent in the Bedrock login claims.
++tab.viabedrock.device_platform.label=Device platform:
++tab.viabedrock.ui_profile.label=UI profile:
++tab.viabedrock.input_mode.label=Input mode:
++tab.viabedrock.play_mode.label=Play mode:
++tab.viabedrock.interaction_model.label=Interaction model:
++tab.viabedrock.warning=Changes apply to new Bedrock connections. XUID is overridden only without a Bedrock account; authenticated connections keep their token's XUID. PlatformOnlineId does not replace XUID. A server may reject inconsistent values.
++tab.viabedrock.device_id_override.label=DeviceId:
++tab.viabedrock.device_id_override.tooltip=Custom device ID. Blank uses the saved random ID formatted for the selected platform.
++tab.viabedrock.client_random_id.label=ClientRandomId:
++tab.viabedrock.client_random_id.tooltip=Persistent numeric client ID: 1 to 9223372036854775807.
++tab.viabedrock.client_random_id.invalid=ClientRandomId must be an integer from 1 to 9223372036854775807.
++tab.viabedrock.self_signed_id.label=SelfSignedId:
++tab.viabedrock.self_signed_id.tooltip=UUID in the client claims. Blank preserves the original ID. Does not change the account authentication token.
++tab.viabedrock.self_signed_id.invalid=SelfSignedId must be a UUID in xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx format or blank.
++tab.viabedrock.offline_xuid.label=Xbox XUID (no account):
++tab.viabedrock.offline_xuid.tooltip=Only for connections without a Bedrock account. Blank preserves the original ID. Authenticated account XUID is not changed.
++tab.viabedrock.offline_xuid.invalid=XUID must be an integer from 1 to 18446744073709551615 or blank.
++tab.viabedrock.platform_online_id.label=PlatformOnlineId:
++tab.viabedrock.platform_online_id.tooltip=Platform ID in client claims, not a replacement for authenticated Xbox XUID. Blank by default.
++tab.viabedrock.platform_offline_id.label=PlatformOfflineId:
++tab.viabedrock.platform_offline_id.tooltip=Local platform ID in client claims. Blank by default.
++tab.viabedrock.third_party_name.label=ThirdPartyName:
++tab.viabedrock.third_party_name.tooltip=Name in client claims. Blank uses the account name. Does not change the authenticated name in the token.
++tab.viabedrock.language_code.label=LanguageCode:
++tab.viabedrock.language_code.tooltip=Client language, for example ru_RU or en_US. Blank uses en_US.
++tab.viabedrock.skin_id.label=SkinId:
++tab.viabedrock.skin_id.tooltip=Skin identifier, not the image. Blank generates a random UUID on each login.
++tab.viabedrock.profile_hash.label=ProfileHash:
++tab.viabedrock.profile_hash.tooltip=ProfileHash value in client claims. Blank by default.
+ tab.ui_settings.name=UI Settings
+ tab.ui_settings.language.label=Language:
+ tab.ui_settings.language.completion=%s translated
+diff --git a/src/main/resources/assets/viaproxy/language/ru_RU.properties b/src/main/resources/assets/viaproxy/language/ru_RU.properties
+index 42e3daa182a1d3a10e8cc3833ecb6576c2cd3d57..352502c7ddc67ec2f5d6cfd957fa6805837c8365 100644
+--- a/src/main/resources/assets/viaproxy/language/ru_RU.properties
++++ b/src/main/resources/assets/viaproxy/language/ru_RU.properties
+@@ -82,6 +82,42 @@ tab.realms.joining=Подключение...
+ tab.realms.accept_tos=Примите пользовательское соглашение, чтобы использовать Minecraft Realms: %s
+ tab.realms.expired=Этот реалм просрочен
+ tab.realms.incompatible=Версия этого реалма слишком старая или слишком новая
++tab.viabedrock.name=ViaBedrock
++tab.viabedrock.spoof.label=Включить спуф данных клиента
++tab.viabedrock.spoof.tooltip=Изменяет данные клиента Bedrock при входе и параметры ввода. В выключенном состоянии используются исходные значения ViaBedrock.
++tab.viabedrock.random.label=Random
++tab.viabedrock.random.tooltip=Создать и сохранить новые ID устройства, клиента, платформы, скина, ProfileHash, SelfSignedId, имя и офлайн-XUID. Платформа, модель, язык и ввод не меняются. Применяется к новым подключениям при включённом спуфе; XUID аккаунта не меняется.
++tab.viabedrock.device_model.label=Модель устройства:
++tab.viabedrock.device_model.tooltip=Модель устройства в данных входа Bedrock. Укажите модель для выбранной платформы.
++tab.viabedrock.device_platform.label=Платформа устройства:
++tab.viabedrock.ui_profile.label=Профиль интерфейса:
++tab.viabedrock.input_mode.label=Режим ввода:
++tab.viabedrock.play_mode.label=Режим игры клиента:
++tab.viabedrock.interaction_model.label=Модель взаимодействия:
++tab.viabedrock.warning=Изменения применяются к новым подключениям Bedrock. XUID изменяется только без входа в Bedrock-аккаунт; с аккаунтом используется XUID из его токена. PlatformOnlineId не заменяет XUID. Сервер может отклонить несовместимые значения.
++tab.viabedrock.device_id_override.label=DeviceId:
++tab.viabedrock.device_id_override.tooltip=Свой ID устройства. Пусто — сохранённый случайный ID в формате выбранной платформы.
++tab.viabedrock.client_random_id.label=ClientRandomId:
++tab.viabedrock.client_random_id.tooltip=Сохраняемый числовой ID клиента: от 1 до 9223372036854775807.
++tab.viabedrock.client_random_id.invalid=ClientRandomId должен быть целым числом от 1 до 9223372036854775807.
++tab.viabedrock.self_signed_id.label=SelfSignedId:
++tab.viabedrock.self_signed_id.tooltip=UUID в данных клиента. Пусто — исходный ID. Не изменяет токен авторизации аккаунта.
++tab.viabedrock.self_signed_id.invalid=SelfSignedId должен быть UUID в формате xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx или пустым.
++tab.viabedrock.offline_xuid.label=Xbox XUID (без аккаунта):
++tab.viabedrock.offline_xuid.tooltip=Только для входа без Bedrock-аккаунта. Пусто — исходный ID. XUID авторизованного аккаунта не изменяется.
++tab.viabedrock.offline_xuid.invalid=XUID должен быть числом от 1 до 18446744073709551615 или пустым.
++tab.viabedrock.platform_online_id.label=PlatformOnlineId:
++tab.viabedrock.platform_online_id.tooltip=ID платформы в данных клиента; не заменяет подтверждённый Xbox XUID. По умолчанию пусто.
++tab.viabedrock.platform_offline_id.label=PlatformOfflineId:
++tab.viabedrock.platform_offline_id.tooltip=Локальный ID платформы в данных клиента. По умолчанию пусто.
++tab.viabedrock.third_party_name.label=ThirdPartyName:
++tab.viabedrock.third_party_name.tooltip=Имя в данных клиента. Пусто — имя аккаунта. Подтверждённое имя в токене не изменяется.
++tab.viabedrock.language_code.label=LanguageCode:
++tab.viabedrock.language_code.tooltip=Язык клиента, например ru_RU или en_US. Пусто — en_US.
++tab.viabedrock.skin_id.label=SkinId:
++tab.viabedrock.skin_id.tooltip=Идентификатор скина, не само изображение. Пусто — случайный UUID при каждом входе.
++tab.viabedrock.profile_hash.label=ProfileHash:
++tab.viabedrock.profile_hash.tooltip=Значение ProfileHash в данных клиента. По умолчанию пусто.
+ tab.ui_settings.name=Интерфейс
+ tab.ui_settings.language.label=Язык:
+ tab.ui_settings.language.completion=переведено %s

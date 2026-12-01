@@ -2253,6 +2253,10 @@
     {
       "file": "0203-translate-villager-appearance-and-trade-level.patch",
       "reason": "ViaBedrock already has an open villager metadata PR (https://github.com/ViaVersionAddons/ViaBedrock/pull/494)."
+    },
+    {
+      "file": "0209-port-player-data-and-client-spoofing.patch",
+      "reason": "Local fork features: forward player names and health to Java entities and expose per-connection device, input and identity settings for the ViaProxy UI."
     }
   ]
 }

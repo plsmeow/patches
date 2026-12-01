@@ -28,5 +28,10 @@
       ]
     }
   ],
-  "deferred": []
+  "deferred": [
+    {
+      "file": "0004-add-viabedrock-client-settings-tab.patch",
+      "reason": "Local fork feature: expose persistent ViaBedrock device and identity settings alongside the existing proxy settings. Requires the local ViaBedrock client-settings patch."
+    }
+  ]
 }

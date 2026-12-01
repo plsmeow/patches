@@ -1,0 +1,1199 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: plsmeow <fireping2011@gmail.com>
+Date: Tue, 1 Dec 2026 18:07:32 +0500
+Subject: [PATCH] feat(bedrock): forward player names and health and support
+ client spoofing
+
+- Port player entity names, profile identities, scoreboard integration and health synchronization from the local fork.
+- Snapshot device, input and identity settings per connection while preserving authenticated XUID.
+
+diff --git a/src/main/java/net/raphimc/viabedrock/api/ViaBedrockClientSettings.java b/src/main/java/net/raphimc/viabedrock/api/ViaBedrockClientSettings.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce92683d2b9c5fe2d427c393b2e2742aa4b29ab7
+--- /dev/null
++++ b/src/main/java/net/raphimc/viabedrock/api/ViaBedrockClientSettings.java
+@@ -0,0 +1,212 @@
++package net.raphimc.viabedrock.api;
++
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.UiProfile;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.BuildPlatform;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ClientPlayMode;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.InputMode;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.NewInteractionModel;
++
++import java.security.SecureRandom;
++import java.util.Base64;
++import java.util.HexFormat;
++import java.util.UUID;
++
++public final class ViaBedrockClientSettings {
++
++    private static final String DEFAULT_DEVICE_MODEL = "MS-7E51 Micro-Star International Co., Ltd. (Unknown)";
++    private static volatile boolean spoofEnabled;
++    private static volatile BuildPlatform devicePlatform = BuildPlatform.Win32;
++    private static volatile String deviceModel = DEFAULT_DEVICE_MODEL;
++    private static volatile UiProfile uiProfile = UiProfile.Classic;
++    private static volatile InputMode inputMode = InputMode.Mouse;
++    private static volatile ClientPlayMode playMode = ClientPlayMode.Normal;
++    private static volatile NewInteractionModel interactionModel = NewInteractionModel.Crosshair;
++    private static volatile byte[] spoofedDeviceId = generateSpoofedDeviceId();
++    private static volatile long spoofedClientRandomId = new SecureRandom().nextLong(1, Long.MAX_VALUE);
++    private static volatile String deviceIdOverride = "";
++    private static volatile UUID selfSignedId;
++    private static volatile String offlineXuid = "";
++    private static volatile String platformOnlineId = "";
++    private static volatile String platformOfflineId = "";
++    private static volatile String thirdPartyName = "";
++    private static volatile String languageCode = "en_US";
++    private static volatile String skinId = "";
++    private static volatile String profileHash = "";
++
++    private ViaBedrockClientSettings() {
++    }
++
++    public static boolean isSpoofEnabled() {
++        return spoofEnabled;
++    }
++
++    public static void setSpoofEnabled(final boolean enabled) {
++        spoofEnabled = enabled;
++    }
++
++    public static BuildPlatform getDevicePlatform() {
++        return devicePlatform;
++    }
++
++    public static void setDevicePlatform(final BuildPlatform platform) {
++        if (platform != null) {
++            devicePlatform = platform;
++        }
++    }
++
++    public static String getDeviceModel() {
++        return deviceModel;
++    }
++
++    public static void setDeviceModel(final String model) {
++        if (model != null && !model.isBlank()) {
++            deviceModel = model;
++        }
++    }
++
++    public static UiProfile getUiProfile() {
++        return uiProfile;
++    }
++
++    public static void setUiProfile(final UiProfile profile) {
++        uiProfile = profile;
++    }
++
++    public static InputMode getInputMode() {
++        return inputMode;
++    }
++
++    public static void setInputMode(final InputMode mode) {
++        inputMode = mode;
++    }
++
++    public static ClientPlayMode getPlayMode() {
++        return playMode;
++    }
++
++    public static void setPlayMode(final ClientPlayMode mode) {
++        playMode = mode;
++    }
++
++    public static NewInteractionModel getInteractionModel() {
++        return interactionModel;
++    }
++
++    public static void setInteractionModel(final NewInteractionModel model) {
++        interactionModel = model;
++    }
++
++    public static String formatDeviceId(final BuildPlatform platform, final byte[] deviceId) {
++        return switch (platform) {
++            case iOS -> HexFormat.of().withUpperCase().formatHex(deviceId, 0, 16);
++            case Sony -> UUID.nameUUIDFromBytes(deviceId).toString();
++            case Xbox -> Base64.getEncoder().encodeToString(deviceId);
++            default -> HexFormat.of().formatHex(deviceId, 0, 16);
++        };
++    }
++
++    public static byte[] getSpoofedDeviceId() {
++        return spoofedDeviceId.clone();
++    }
++
++    public static void setSpoofedDeviceId(final byte[] deviceId) {
++        if (deviceId != null && deviceId.length == 32) {
++            spoofedDeviceId = deviceId.clone();
++        }
++    }
++
++    public static long getSpoofedClientRandomId() {
++        return spoofedClientRandomId;
++    }
++
++    public static void setSpoofedClientRandomId(final long clientRandomId) {
++        if (clientRandomId > 0) {
++            spoofedClientRandomId = clientRandomId;
++        }
++    }
++
++    public static String getDeviceIdOverride() {
++        return deviceIdOverride;
++    }
++
++    public static void setDeviceIdOverride(final String value) {
++        deviceIdOverride = value.trim();
++    }
++
++    public static UUID getSelfSignedId() {
++        return selfSignedId;
++    }
++
++    public static void setSelfSignedId(final UUID value) {
++        selfSignedId = value;
++    }
++
++    public static String getOfflineXuid() {
++        return offlineXuid;
++    }
++
++    public static void setOfflineXuid(final String value) {
++        final String xuid = value.trim();
++        if (!xuid.isEmpty()) {
++            if (!xuid.matches("[0-9]{1,20}") || Long.parseUnsignedLong(xuid) == 0) {
++                throw new IllegalArgumentException("Offline XUID must be a nonzero unsigned 64-bit decimal number");
++            }
++        }
++        offlineXuid = xuid;
++    }
++
++    public static String getPlatformOnlineId() {
++        return platformOnlineId;
++    }
++
++    public static void setPlatformOnlineId(final String value) {
++        platformOnlineId = value.trim();
++    }
++
++    public static String getPlatformOfflineId() {
++        return platformOfflineId;
++    }
++
++    public static void setPlatformOfflineId(final String value) {
++        platformOfflineId = value.trim();
++    }
++
++    public static String getThirdPartyName() {
++        return thirdPartyName;
++    }
++
++    public static void setThirdPartyName(final String value) {
++        thirdPartyName = value.trim();
++    }
++
++    public static String getLanguageCode() {
++        return languageCode;
++    }
++
++    public static void setLanguageCode(final String value) {
++        languageCode = value.isBlank() ? "en_US" : value.trim();
++    }
++
++    public static String getSkinId() {
++        return skinId;
++    }
++
++    public static void setSkinId(final String value) {
++        skinId = value.trim();
++    }
++
++    public static String getProfileHash() {
++        return profileHash;
++    }
++
++    public static void setProfileHash(final String value) {
++        profileHash = value.trim();
++    }
++
++    private static byte[] generateSpoofedDeviceId() {
++        final byte[] deviceId = new byte[32];
++        new SecureRandom().nextBytes(deviceId);
++        return deviceId;
++    }
++
++}
+diff --git a/src/main/java/net/raphimc/viabedrock/api/model/entity/ClientPlayerEntity.java b/src/main/java/net/raphimc/viabedrock/api/model/entity/ClientPlayerEntity.java
+index 212b8c008467ee29742120fa426b61a43543556c..e17c67a7eeb22fa69c50dcead3e7f8cd763ab22c 100644
+--- a/src/main/java/net/raphimc/viabedrock/api/model/entity/ClientPlayerEntity.java
++++ b/src/main/java/net/raphimc/viabedrock/api/model/entity/ClientPlayerEntity.java
+@@ -855,9 +855,9 @@ public class ClientPlayerEntity extends PlayerEntity {
+                 yield true;
+             }
+             case "minecraft:health", "minecraft:player.hunger", "minecraft:player.saturation" -> {
+-                final EntityAttribute health = attribute.name().equals("minecraft:health") ? attribute : this.attributes.get("minecraft:health");
+-                final EntityAttribute hunger = attribute.name().equals("minecraft:player.hunger") ? attribute : this.attributes.get("minecraft:player.hunger");
+-                final EntityAttribute saturation = attribute.name().equals("minecraft:player.saturation") ? attribute : this.attributes.get("minecraft:player.saturation");
++                final EntityAttribute health = this.attributes.get("minecraft:health");
++                final EntityAttribute hunger = this.attributes.get("minecraft:player.hunger");
++                final EntityAttribute saturation = this.attributes.get("minecraft:player.saturation");
+                 final PacketWrapper setHealth = PacketWrapper.create(ClientboundPackets26_3.SET_HEALTH, this.user);
+                 setHealth.write(Types.FLOAT, health.computeClampedValue()); // health
+                 setHealth.write(Types.VAR_INT, (int) hunger.computeClampedValue()); // food
+@@ -871,8 +871,8 @@ public class ClientPlayerEntity extends PlayerEntity {
+                 }
+             }
+             case "minecraft:player.experience", "minecraft:player.level" -> {
+-                final EntityAttribute experience = attribute.name().equals("minecraft:player.experience") ? attribute : this.attributes.get("minecraft:player.experience");
+-                final EntityAttribute level = attribute.name().equals("minecraft:player.level") ? attribute : this.attributes.get("minecraft:player.level");
++                final EntityAttribute experience = this.attributes.get("minecraft:player.experience");
++                final EntityAttribute level = this.attributes.get("minecraft:player.level");
+                 final PacketWrapper setExperience = PacketWrapper.create(ClientboundPackets26_3.SET_EXPERIENCE, this.user);
+                 setExperience.write(Types.FLOAT, experience.computeClampedValue()); // bar progress
+                 setExperience.write(Types.VAR_INT, (int) level.computeClampedValue()); // experience level
+diff --git a/src/main/java/net/raphimc/viabedrock/api/model/entity/LivingEntity.java b/src/main/java/net/raphimc/viabedrock/api/model/entity/LivingEntity.java
+index badaf6f7d7a2c63104d55e4d91c06e9e878725ad..9ba5e9f5049bdee46c042b56e09bd56022230070 100644
+--- a/src/main/java/net/raphimc/viabedrock/api/model/entity/LivingEntity.java
++++ b/src/main/java/net/raphimc/viabedrock/api/model/entity/LivingEntity.java
+@@ -29,7 +29,6 @@ import net.raphimc.viabedrock.ViaBedrock;
+ import net.raphimc.viabedrock.api.model.UnderwaterMovementAttribute;
+ import net.raphimc.viabedrock.api.util.PacketFactory;
+ import net.raphimc.viabedrock.protocol.BedrockProtocol;
+-import net.raphimc.viabedrock.protocol.data.enums.bedrock.AbilitiesIndex;
+ import net.raphimc.viabedrock.protocol.data.enums.java.EntityEvent;
+ import net.raphimc.viabedrock.protocol.data.enums.java.UpdateMobEffectFlag;
+ import net.raphimc.viabedrock.protocol.data.generated.java.Attributes;
+@@ -101,15 +100,11 @@ public class LivingEntity extends Entity {
+         boolean underwaterChanged = false;
+         boolean flightChanged = false;
+         for (EntityAttribute attribute : attributes) {
+-            if (attribute.name().equals("minecraft:health") && this instanceof PlayerEntity player && player.abilities().getBooleanValue(AbilitiesIndex.Invulnerable)) {
+-                final EntityAttribute oldAttribute = this.attributes.get(attribute.name());
+-                if (attribute.computeClampedValue() <= oldAttribute.computeClampedValue()) {
+-                    continue;
+-                }
+-            }
+             this.attributes.put(attribute.name(), attribute);
+             underwaterChanged |= attribute.name().equals("minecraft:underwater_movement");
+             flightChanged |= attribute.name().equals("minecraft:air_drag_modifier") || attribute.name().equals("minecraft:friction_modifier");
++        }
++        for (EntityAttribute attribute : attributes) {
+             if (!this.translateAttribute(attribute, javaAttributes, attributeCount, javaEntityData)) {
+                 ViaBedrock.getPlatform().getLogger().log(Level.WARNING, "Received unknown entity attribute: " + attribute.name() + " for entity type: " + this.javaType());
+             }
+@@ -244,7 +239,7 @@ public class LivingEntity extends Entity {
+             case "minecraft:health" -> {
+                 javaEntityData.add(new EntityData(this.getJavaEntityDataIndex(EntityDataFields.HEALTH), VersionedTypes.V26_3.entityDataTypes.floatType, attribute.computeClampedValue()));
+                 javaAttributes.write(Types.VAR_INT, BedrockProtocol.MAPPINGS.getJavaEntityAttributes().get(Attributes.MAX_HEALTH)); // attribute id
+-                javaAttributes.write(Types.DOUBLE, (double) attribute.maxValue()); // base value
++                javaAttributes.write(Types.DOUBLE, (double) attribute.computeMaxValue()); // base value
+                 javaAttributes.write(Types.VAR_INT, 0); // modifier count
+                 attributeCount.incrementAndGet();
+                 yield true;
+diff --git a/src/main/java/net/raphimc/viabedrock/api/model/entity/PlayerEntity.java b/src/main/java/net/raphimc/viabedrock/api/model/entity/PlayerEntity.java
+index fe3fb21a0f75bcd25948a86025200bd1b062ca07..9adb8c3096878793865cec3d39ba99bdeb32a32f 100644
+--- a/src/main/java/net/raphimc/viabedrock/api/model/entity/PlayerEntity.java
++++ b/src/main/java/net/raphimc/viabedrock/api/model/entity/PlayerEntity.java
+@@ -24,7 +24,6 @@ import com.viaversion.viaversion.api.protocol.packet.PacketWrapper;
+ import com.viaversion.viaversion.api.type.Types;
+ import com.viaversion.viaversion.api.type.types.version.VersionedTypes;
+ import com.viaversion.viaversion.protocols.v26_2to26_3.packet.ClientboundPackets26_3;
+-import net.raphimc.viabedrock.api.util.StringUtil;
+ import net.raphimc.viabedrock.api.util.TextUtil;
+ import net.raphimc.viabedrock.protocol.BedrockProtocol;
+ import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
+@@ -36,8 +35,8 @@ import net.raphimc.viabedrock.protocol.data.generated.java.Attributes;
+ import net.raphimc.viabedrock.protocol.data.generated.java.EntityDataFields;
+ import net.raphimc.viabedrock.protocol.model.EntityAttribute;
+ import net.raphimc.viabedrock.protocol.model.PlayerAbilities;
++import net.raphimc.viabedrock.protocol.storage.PlayerListStorage;
+ 
+-import java.util.ArrayList;
+ import java.util.List;
+ import java.util.UUID;
+ import java.util.concurrent.atomic.AtomicInteger;
+@@ -65,24 +64,32 @@ public class PlayerEntity extends LivingEntity {
+         setPlayerTeam.write(Types.VAR_INT, TeamCollisionRule.NEVER.ordinal()); // collision rule
+         setPlayerTeam.write(Types.BOOL_OPTIONAL_VAR_INT, null); // color
+         setPlayerTeam.write(Types.BYTE, (byte) 3); // flags
+-        setPlayerTeam.write(Types.STRING_ARRAY, new String[]{StringUtil.encodeUuid(this.javaUuid)}); // players
++        setPlayerTeam.write(Types.STRING_ARRAY, new String[]{this.user.get(PlayerListStorage.class).getJavaProfileName(this.javaUuid)}); // players
+         setPlayerTeam.send(BedrockProtocol.class);
+     }
+ 
+     public final void updateName(final String name) {
+-        this.setName(name);
+-        this.updateNameTag();
++        if (!name.isEmpty() && !name.equals(this.name)) {
++            this.setName(name);
++            this.sendEntityData(List.of(this.javaNameData()));
++            this.updateNameTag();
++            this.sendNativeActorSnapshot();
++        }
+     }
+ 
+     private void updateNameTag() {
+         final EntityData metadata = this.entityData.get(ActorDataIds.NAME);
+         final String displayName = metadata == null ? this.name : metadata.value();
++        final String profileName = this.user.get(PlayerListStorage.class).getJavaProfileName(this.javaUuid);
++        final int profileOffset = displayName.indexOf(profileName);
++        final String prefix = profileOffset >= 0 ? displayName.substring(0, profileOffset) : "";
++        final String suffix = profileOffset >= 0 ? displayName.substring(profileOffset + profileName.length()) : "";
+         final PacketWrapper setPlayerTeam = PacketWrapper.create(ClientboundPackets26_3.SET_PLAYER_TEAM, this.user);
+         setPlayerTeam.write(Types.STRING, "vb_" + this.javaId); // team name
+         setPlayerTeam.write(Types.BYTE, (byte) PlayerTeamMethod.CHANGE.ordinal()); // mode
+         setPlayerTeam.write(Types.TAG, TextUtil.stringToNbt("vb_" + this.javaId)); // display name
+-        setPlayerTeam.write(Types.TAG, TextUtil.stringToNbt(displayName, this.user)); // prefix
+-        setPlayerTeam.write(Types.TAG, TextUtil.stringToNbt("")); // suffix
++        setPlayerTeam.write(Types.TAG, TextUtil.stringToNbt(prefix, this.user)); // prefix
++        setPlayerTeam.write(Types.TAG, TextUtil.stringToNbt(suffix, this.user)); // suffix
+         setPlayerTeam.write(Types.VAR_INT, (displayName.isEmpty() ? TeamVisibility.NEVER : TeamVisibility.ALWAYS).ordinal()); // name tag visibility
+         setPlayerTeam.write(Types.VAR_INT, TeamCollisionRule.NEVER.ordinal()); // collision rule
+         setPlayerTeam.write(Types.BOOL_OPTIONAL_VAR_INT, null); // color
+@@ -90,14 +97,19 @@ public class PlayerEntity extends LivingEntity {
+         setPlayerTeam.send(BedrockProtocol.class);
+     }
+ 
+-    public final void sendInitialEntityData() {
+-        final List<EntityData> entityData = new ArrayList<>();
+-        entityData.add(new EntityData(this.getJavaEntityDataIndex(EntityDataFields.PLAYER_MODE_CUSTOMISATION), VersionedTypes.V26_3.entityDataTypes.byteType, (byte) 0xFF));
++    public final EntityData javaNameData() {
++        final EntityData metadata = this.entityData.get(ActorDataIds.NAME);
++        final String name = metadata != null ? metadata.value() : this.name.isEmpty()
++                ? this.user.get(PlayerListStorage.class).getJavaProfileName(this.javaUuid) : this.name;
++        return new EntityData(this.getJavaEntityDataIndex(EntityDataFields.CUSTOM_NAME),
++                VersionedTypes.V26_3.entityDataTypes.optionalComponentType, name.isEmpty() ? null : TextUtil.stringToNbt(name, this.user));
++    }
+ 
+-        final PacketWrapper setEntityData = PacketWrapper.create(ClientboundPackets26_3.SET_ENTITY_DATA, this.user);
+-        setEntityData.write(Types.VAR_INT, this.javaId); // entity id
+-        setEntityData.write(VersionedTypes.V26_3.entityDataList, entityData); // entity data
+-        setEntityData.send(BedrockProtocol.class);
++    public final void sendInitialEntityData() {
++        this.sendEntityData(List.of(
++                new EntityData(this.getJavaEntityDataIndex(EntityDataFields.PLAYER_MODE_CUSTOMISATION), VersionedTypes.V26_3.entityDataTypes.byteType, (byte) 0xFF),
++                this.javaNameData()
++        ));
+     }
+ 
+     @Override
+@@ -108,6 +120,12 @@ public class PlayerEntity extends LivingEntity {
+         setPlayerTeam.write(Types.STRING, "vb_" + this.javaId); // team name
+         setPlayerTeam.write(Types.BYTE, (byte) PlayerTeamMethod.REMOVE.ordinal()); // mode
+         setPlayerTeam.send(BedrockProtocol.class);
++
++        if (!(this instanceof ClientPlayerEntity) && !this.user.get(PlayerListStorage.class).containsPlayer(this.javaUuid)) {
++            final PacketWrapper removeProfile = PacketWrapper.create(ClientboundPackets26_3.PLAYER_INFO_REMOVE, this.user);
++            removeProfile.write(Types.UUID_ARRAY, new UUID[]{this.javaUuid});
++            removeProfile.send(BedrockProtocol.class);
++        }
+     }
+ 
+     @Override
+@@ -159,7 +177,7 @@ public class PlayerEntity extends LivingEntity {
+             case "minecraft:absorption" -> {
+                 javaEntityData.add(new EntityData(this.getJavaEntityDataIndex(EntityDataFields.PLAYER_ABSORPTION), VersionedTypes.V26_3.entityDataTypes.floatType, attribute.computeClampedValue()));
+                 javaAttributes.write(Types.VAR_INT, BedrockProtocol.MAPPINGS.getJavaEntityAttributes().get(Attributes.MAX_ABSORPTION)); // attribute id
+-                javaAttributes.write(Types.DOUBLE, (double) attribute.maxValue()); // base value
++                javaAttributes.write(Types.DOUBLE, (double) attribute.computeMaxValue()); // base value
+                 javaAttributes.write(Types.VAR_INT, 0); // modifier count
+                 attributeCount.incrementAndGet();
+                 yield true;
+diff --git a/src/main/java/net/raphimc/viabedrock/api/model/scoreboard/ScoreboardEntry.java b/src/main/java/net/raphimc/viabedrock/api/model/scoreboard/ScoreboardEntry.java
+index 97984e6bcd824b2e2060bb178ee88842701a7594..200a92838ca0ab51dfd6eb64f6b1a63f25521427 100644
+--- a/src/main/java/net/raphimc/viabedrock/api/model/scoreboard/ScoreboardEntry.java
++++ b/src/main/java/net/raphimc/viabedrock/api/model/scoreboard/ScoreboardEntry.java
+@@ -19,8 +19,10 @@ package net.raphimc.viabedrock.api.model.scoreboard;
+ 
+ import com.viaversion.viaversion.api.connection.UserConnection;
+ import com.viaversion.viaversion.util.Pair;
++import net.raphimc.viabedrock.api.model.entity.PlayerEntity;
+ import net.raphimc.viabedrock.api.util.StringUtil;
+ import net.raphimc.viabedrock.protocol.data.enums.bedrock.IdentityDefinition_Type;
++import net.raphimc.viabedrock.protocol.storage.EntityTracker;
+ import net.raphimc.viabedrock.protocol.storage.PlayerListStorage;
+ import net.raphimc.viabedrock.protocol.storage.ResourcePackStorage;
+ 
+@@ -35,6 +37,7 @@ public class ScoreboardEntry {
+ 
+     private int score;
+     private String javaName;
++    private String displayName;
+ 
+     public ScoreboardEntry(final int score, final IdentityDefinition_Type type, final Long entityUniqueId, final String fakePlayerName) {
+         this.updateTarget(type, entityUniqueId, fakePlayerName);
+@@ -79,13 +82,23 @@ public class ScoreboardEntry {
+         return this.javaName;
+     }
+ 
++    public String displayName() {
++        return this.displayName == null ? this.javaName : this.displayName;
++    }
++
+     public void updateJavaName(final UserConnection user) {
++        this.displayName = null;
+         switch (this.type) {
+             case Player -> {
+                 final PlayerListStorage playerList = user.get(PlayerListStorage.class);
+-                final Pair<UUID, String> player = playerList.getPlayer(this.entityUniqueId);
+-                if (player != null) {
+-                    this.javaName = player.value();
++                final EntityTracker tracker = user.get(EntityTracker.class);
++                final Pair<UUID, String> listed = playerList.getPlayer(this.entityUniqueId);
++                if (listed != null) {
++                    this.javaName = playerList.getJavaProfileName(listed.key());
++                    this.displayName = listed.value();
++                } else if (tracker != null && tracker.getEntityByUid(this.entityUniqueId) instanceof PlayerEntity player) {
++                    this.javaName = playerList.getJavaProfileName(player.javaUuid());
++                    this.displayName = player.name().isEmpty() ? this.javaName : player.name();
+                 } else {
+                     this.javaName = StringUtil.encodeLong(this.entityUniqueId) + user.get(ResourcePackStorage.class).getTexts().get("commands.scoreboard.players.offlinePlayerName");
+                 }
+diff --git a/src/main/java/net/raphimc/viabedrock/api/model/scoreboard/ScoreboardObjective.java b/src/main/java/net/raphimc/viabedrock/api/model/scoreboard/ScoreboardObjective.java
+index 9abaf7504a02b9707bc7eb0a92c2bf8504f4a0a4..ffd06d08a8d1c3e6fca028287b7cfca2cfc70b68 100644
+--- a/src/main/java/net/raphimc/viabedrock/api/model/scoreboard/ScoreboardObjective.java
++++ b/src/main/java/net/raphimc/viabedrock/api/model/scoreboard/ScoreboardObjective.java
+@@ -65,7 +65,7 @@ public class ScoreboardObjective {
+             order = order.reversed();
+         }
+         return this.entries.values().stream().sorted(order.thenComparing(ScoreboardEntry::javaName))
+-                .map(entry -> new ScoreboardUi.Row(entry.javaName(), entry.score())).toList();
++                .map(entry -> new ScoreboardUi.Row(entry.displayName(), entry.score())).toList();
+     }
+ 
+     public void setFormattingColors(final UserConnection user, final Map<Character, Integer> colors) {
+@@ -132,7 +132,7 @@ public class ScoreboardObjective {
+         setScore.write(Types.STRING, entry.javaName()); // player name
+         setScore.write(Types.STRING, this.name); // objective name
+         setScore.write(Types.VAR_INT, this.sortOrder == ObjectiveSortOrder.Ascending ? -entry.score() : entry.score()); // score
+-        setScore.write(Types.OPTIONAL_TAG, TextUtil.stringToNbt(entry.javaName(), this.formattingColors)); // display name
++        setScore.write(Types.OPTIONAL_TAG, TextUtil.stringToNbt(entry.displayName(), this.formattingColors)); // display name
+         final boolean fixed = this.numbersShown && this.sortOrder == ObjectiveSortOrder.Ascending;
+         setScore.write(Types.BOOLEAN, fixed); // has number format
+         if (fixed) {
+diff --git a/src/main/java/net/raphimc/viabedrock/api/util/StringUtil.java b/src/main/java/net/raphimc/viabedrock/api/util/StringUtil.java
+index d1cc3f7f7e92a4709a5498b0c7f875bcdeff86e9..c9b74d597bd7f5719274a1813a5b1a8f6b4161fe 100644
+--- a/src/main/java/net/raphimc/viabedrock/api/util/StringUtil.java
++++ b/src/main/java/net/raphimc/viabedrock/api/util/StringUtil.java
+@@ -19,24 +19,23 @@ package net.raphimc.viabedrock.api.util;
+ 
+ import com.viaversion.viaversion.libs.mcstructs.core.Identifier;
+ 
+-import java.util.UUID;
++import java.util.regex.Pattern;
+ 
+ public final class StringUtil {
+ 
+     private static final String IDENTIFIER_INVALID_VALUE_CHARS = Identifier.VALID_VALUE_CHARS.replace("[", "[^").replace("]*", "]");
++    private static final Pattern PLAYER_NAME_FORMATTING = Pattern.compile("§[^\r\n]|[\\p{Cc}\\p{Cf}&&[^\r\n]]");
+ 
+     public static String makeIdentifierValueSafe(final String s) {
+         return s.replace(':', '/').replaceAll(IDENTIFIER_INVALID_VALUE_CHARS, "_");
+     }
+ 
+-    /**
+-     * Encodes a UUID into a 16 character long Minecraft invisible string
+-     *
+-     * @param uuid The uuid to encode
+-     * @return The encoded string
+-     */
+-    public static String encodeUuid(final UUID uuid) {
+-        return encodeLong(uuid.getMostSignificantBits()) + encodeLong(uuid.getLeastSignificantBits());
++    public static String cleanPlayerName(final String name) {
++        final String plain = PLAYER_NAME_FORMATTING.matcher(name).replaceAll("");
++        if (plain.indexOf('\n') < 0 && plain.indexOf('\r') < 0) {
++            return plain.strip();
++        }
++        return plain.lines().map(String::strip).filter(line -> !line.isEmpty()).findFirst().orElse("");
+     }
+ 
+     /**
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/packet/ClientPlayerPackets.java b/src/main/java/net/raphimc/viabedrock/protocol/packet/ClientPlayerPackets.java
+index 2642afc7612f1396f8e6b6c08f112c045868c4e8..5f9962b5dc1c346e119d5a66d1b4ccff2c3241c5 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/packet/ClientPlayerPackets.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/packet/ClientPlayerPackets.java
+@@ -415,7 +415,7 @@ public final class ClientPlayerPackets {
+                         }
+                         clientPlayer.clearEffects();
+ 
+-                        clientPlayer.setHealth(clientPlayer.attributes().get("minecraft:health").maxValue());
++                        clientPlayer.setHealth(clientPlayer.attributes().get("minecraft:health").computeMaxValue());
+                         clientPlayer.sendPlayerActionPacketToServer(PlayerActionType.Respawn, -1);
+                         wrapper.write(Types.VAR_INT, chunkTracker.getDimension().ordinal()); // dimension id
+                         wrapper.write(Types.STRING, chunkTracker.getDimension().getKey()); // dimension name
+@@ -1106,9 +1106,10 @@ public final class ClientPlayerPackets {
+             for (PlayerAuthInputData inputData : clientPlayer.authInputData()) {
+                 wrapper.write(BedrockTypes.VAR_INT, inputData.getValue()); // input flag
+             }
+-            wrapper.write(BedrockTypes.UNSIGNED_VAR_INT, InputMode.Mouse.getValue()); // input mode
+-            wrapper.write(BedrockTypes.UNSIGNED_VAR_INT, ClientPlayMode.Screen.getValue()); // play mode
+-            wrapper.write(BedrockTypes.VAR_INT, NewInteractionModel.Touch.getValue()); // interaction mode
++            final BedrockClientSettingsStorage settings = wrapper.user().get(BedrockClientSettingsStorage.class);
++            wrapper.write(BedrockTypes.UNSIGNED_VAR_INT, settings.inputMode().getValue());
++            wrapper.write(BedrockTypes.UNSIGNED_VAR_INT, settings.playMode().getValue());
++            wrapper.write(BedrockTypes.VAR_INT, settings.interactionModel().getValue());
+             wrapper.write(BedrockTypes.FLOAT_LE, clientPlayer.rotation().x()); // interact pitch
+             wrapper.write(BedrockTypes.FLOAT_LE, clientPlayer.rotation().y()); // interact yaw
+             predictionStorage.remember(clientPlayer.age(), predictions.clockFrame());
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/packet/EntityPackets.java b/src/main/java/net/raphimc/viabedrock/protocol/packet/EntityPackets.java
+index 50038b35309ab1a8d54631996085bbb14f1a4174..4ccdbce358539cfe1247e8b5a6b47c2630102ac1 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/packet/EntityPackets.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/packet/EntityPackets.java
+@@ -692,7 +692,7 @@ public final class EntityPackets {
+                     wrapper.cancel();
+                     // The native mob restores a dead actor's health to its maximum and clears its death state.
+                     if (entity != entityTracker.getClientPlayer() && entity instanceof LivingEntity livingEntity && livingEntity.isDead()) {
+-                        livingEntity.setHealth(livingEntity.attributes().get("minecraft:health").maxValue());
++                        livingEntity.setHealth(livingEntity.attributes().get("minecraft:health").computeMaxValue());
+                         livingEntity.sendAttribute("minecraft:health");
+                     }
+                 }
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/packet/HudPackets.java b/src/main/java/net/raphimc/viabedrock/protocol/packet/HudPackets.java
+index 11b2f503e588a148b648d6e85ee4a1341d4b6304..1aac4420ef8c9b4a6423760e65caeeb8d5cf6c15 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/packet/HudPackets.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/packet/HudPackets.java
+@@ -48,6 +48,7 @@ import net.raphimc.viabedrock.api.resourcepack.ui.HudToastUi;
+ import net.raphimc.viabedrock.api.util.TextUtil;
+ import net.raphimc.viabedrock.api.model.NativeHudMessage;
+ import net.raphimc.viabedrock.api.model.entity.Entity;
++import net.raphimc.viabedrock.api.model.entity.PlayerEntity;
+ import net.raphimc.viabedrock.api.model.scoreboard.ScoreboardEntry;
+ import net.raphimc.viabedrock.api.model.scoreboard.ScoreboardObjective;
+ import net.raphimc.viabedrock.api.resourcepack.ui.HudRootUi;
+@@ -108,7 +109,7 @@ public final class HudPackets {
+     }
+ 
+     /** HUD decorations read the sidebar too, so a sidebar change refreshes the decoration root with the scoreboard. */
+-    private static void sidebarChanged(final UserConnection user) {
++    public static void sidebarChanged(final UserConnection user) {
+         sendNativeScoreboard(user);
+         sendNativeRoot(user, true);
+     }
+@@ -363,6 +364,7 @@ public final class HudPackets {
+         protocol.registerClientbound(ClientboundBedrockPackets.PLAYER_LIST, null, wrapper -> {
+             final PlayerListStorage playerListStorage = wrapper.user().get(PlayerListStorage.class);
+             final ScoreboardTracker scoreboardTracker = wrapper.user().get(ScoreboardTracker.class);
++            final EntityTracker entityTracker = wrapper.user().get(EntityTracker.class);
+ 
+             wrapper.cancel();
+ 
+@@ -371,7 +373,8 @@ public final class HudPackets {
+             final List<GameProfile> profiles = new ArrayList<>();
+ 
+             final List<UUID> uuidsToRemove = new ArrayList<>();
+-            final List<UUID> uuidsToRemoveSafe = new ArrayList<>();
++            final List<UUID> uuidsToUnlist = new ArrayList<>();
++            final List<String> removeNames = new ArrayList<>();
+ 
+             for (int i = 0; i < size; i++) {
+                 final PlayerListPacketType action = wrapper.read(BedrockTypes.UNSIGNED_VAR_INT) == 1 ? PlayerListPacketType.Add : PlayerListPacketType.Remove; // action
+@@ -402,47 +405,53 @@ public final class HudPackets {
+                             new GameProfile.Property("is_subclient", String.valueOf(isSubClient))
+                         }));
+ 
+-                        final Pair<Long, String> entry = playerListStorage.addPlayer(uuid, entityUniqueId, name);
++                        final String cleanName = StringUtil.cleanPlayerName(name);
++                        playerListStorage.getOrCreateJavaProfileName(uuid, cleanName);
++                        final Pair<Long, String> previous = playerListStorage.addPlayer(uuid, entityUniqueId, name);
+                         Via.getManager().getProviders().get(SkinProvider.class).setSkin(wrapper.user(), uuid, skin);
+-                        if (entry != null) {
+-                            uuidsToRemoveSafe.add(uuid);
++                        if (entityTracker != null && entityTracker.getEntityByUid(entityUniqueId) instanceof PlayerEntity player && player.javaUuid().equals(uuid)) {
++                            player.updateName(cleanName);
+                         }
+-
+-                        final Pair<ScoreboardObjective, ScoreboardEntry> scoreboardEntry = scoreboardTracker.getEntryForPlayer(entityUniqueId);
+-                        if (scoreboardEntry != null) {
+-                            scoreboardEntry.key().updateEntry(wrapper.user(), scoreboardEntry.value());
++                        if (previous != null && previous.key() != entityUniqueId) {
++                            scoreboardTracker.updatePlayerEntries(wrapper.user(), previous.key());
+                         }
++                        scoreboardTracker.updatePlayerEntries(wrapper.user(), entityUniqueId);
+                     }
+                     case Remove -> {
+                         final UUID uuid = wrapper.read(BedrockTypes.UUID); // uuid
+-                        uuidsToRemove.add(uuid);
++                        final Pair<Long, String> entry = playerListStorage.removePlayer(uuid);
++                        wrapper.user().get(PlayerWaypointTracker.class).remove(uuid);
++                        if ((entityTracker != null && entityTracker.hasPlayer(uuid)) || uuid.equals(wrapper.user().getProtocolInfo().getUuid())) {
++                            uuidsToUnlist.add(uuid);
++                        } else {
++                            uuidsToRemove.add(uuid);
++                        }
++                        if (entry != null) {
++                            scoreboardTracker.updatePlayerEntries(wrapper.user(), entry.key());
++                            removeNames.add(entry.value());
++                        }
+                     }
+                     default -> throw new IllegalStateException("Unhandled PlayerListPacketType: " + action);
+                 }
+             }
+ 
+-            uuidsToRemoveSafe.addAll(uuidsToRemove); // TODO: This might be a little jank
+-            if (!uuidsToRemoveSafe.isEmpty()) {
++            if (!uuidsToRemove.isEmpty()) {
+                 final PacketWrapper infoRemovePacket = PacketWrapper.create(ClientboundPackets26_3.PLAYER_INFO_REMOVE, wrapper.user());
+-                infoRemovePacket.write(Types.UUID_ARRAY, uuidsToRemoveSafe.toArray(new UUID[0])); // uuids
++                infoRemovePacket.write(Types.UUID_ARRAY, uuidsToRemove.toArray(new UUID[0])); // uuids
+                 infoRemovePacket.send(BedrockProtocol.class);
+-
+-                if (!uuidsToRemove.isEmpty()) {
+-                    final List<String> removeNames = new ArrayList<>();
+-                    for (UUID uuid : uuidsToRemove) {
+-                        final Pair<Long, String> entry = playerListStorage.removePlayer(uuid);
+-                        if (entry != null) {
+-                            wrapper.user().get(PlayerWaypointTracker.class).remove(uuid);
+-                            removeNames.add(entry.value());
+-                            final Pair<ScoreboardObjective, ScoreboardEntry> scoreboardEntry = scoreboardTracker.getEntryForPlayer(entry.key());
+-                            if (scoreboardEntry != null) {
+-                                scoreboardEntry.key().updateEntry(wrapper.user(), scoreboardEntry.value());
+-                            }
+-                        }
+-                    }
+-
+-                    PacketFactory.sendJavaCustomChatCompletions(wrapper.user(), CustomChatCompletionsAction.REMOVE, removeNames.toArray(new String[0]));
++            }
++            if (!uuidsToUnlist.isEmpty()) {
++                final PacketWrapper infoUpdatePacket = PacketWrapper.create(ClientboundPackets26_3.PLAYER_INFO_UPDATE, wrapper.user());
++                infoUpdatePacket.write(Types.PROFILE_ACTIONS_ENUM1_21_4, BitSets.create(8, PlayerInfoUpdateAction.UPDATE_LISTED));
++                infoUpdatePacket.write(Types.VAR_INT, uuidsToUnlist.size());
++                for (UUID uuid : uuidsToUnlist) {
++                    infoUpdatePacket.write(Types.UUID, uuid);
++                    infoUpdatePacket.write(Types.BOOLEAN, false);
+                 }
++                infoUpdatePacket.send(BedrockProtocol.class);
++            }
++            if (!removeNames.isEmpty()) {
++                PacketFactory.sendJavaCustomChatCompletions(wrapper.user(), CustomChatCompletionsAction.REMOVE, removeNames.toArray(new String[0]));
+             }
+ 
+             if (!profiles.isEmpty()) {
+@@ -451,7 +460,7 @@ public final class HudPackets {
+                 infoAddPacket.write(Types.VAR_INT, profiles.size()); // length
+                 for (GameProfile profile : profiles) {
+                     infoAddPacket.write(Types.UUID, profile.id()); // uuid
+-                    infoAddPacket.write(Types.STRING, StringUtil.encodeUuid(profile.id())); // username
++                    infoAddPacket.write(Types.STRING, playerListStorage.getJavaProfileName(profile.id())); // username
+                     infoAddPacket.write(Types.PROFILE_PROPERTY_ARRAY, profile.properties()); // properties
+                     final var clientPlayer = wrapper.user().get(EntityTracker.class).getClientPlayer();
+                     infoAddPacket.write(Types.VAR_INT, (profile.id().equals(clientPlayer.javaUuid()) ? clientPlayer.javaGameMode()
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/packet/JoinPackets.java b/src/main/java/net/raphimc/viabedrock/protocol/packet/JoinPackets.java
+index 9c73ca20c06afeb14e6de7d00dd3fdf2fd35ba73..c863b43e1496a2df43864cf545d7c2468ced2bdd 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/packet/JoinPackets.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/packet/JoinPackets.java
+@@ -372,6 +372,7 @@ public final class JoinPackets {
+                 clientPlayer.setOnGround(false);
+                 clientPlayer.setGameType(playerGameType);
+                 clientPlayer.setName(wrapper.user().getProtocolInfo().getUsername());
++                wrapper.user().get(PlayerListStorage.class).getOrCreateJavaProfileName(clientPlayer.javaUuid(), StringUtil.cleanPlayerName(clientPlayer.name()));
+ 
+                 wrapper.user().put(new JoinGameStorage(levelName, difficulty, rainLevel, lightningLevel, dayCycleStopTime, chunkTickRange));
+                 wrapper.user().put(new GameRulesStorage(wrapper.user(), gameRules));
+@@ -681,7 +682,7 @@ public final class JoinPackets {
+         playerInfoUpdate.write(Types.PROFILE_ACTIONS_ENUM1_21_4, BitSets.create(8, PlayerInfoUpdateAction.ADD_PLAYER, PlayerInfoUpdateAction.UPDATE_GAME_MODE)); // actions
+         playerInfoUpdate.write(Types.VAR_INT, 1); // length
+         playerInfoUpdate.write(Types.UUID, clientPlayer.javaUuid()); // uuid
+-        playerInfoUpdate.write(Types.STRING, StringUtil.encodeUuid(clientPlayer.javaUuid())); // username
++        playerInfoUpdate.write(Types.STRING, user.get(PlayerListStorage.class).getJavaProfileName(clientPlayer.javaUuid())); // username
+         playerInfoUpdate.write(Types.PROFILE_PROPERTY_ARRAY, new GameProfile.Property[0]); // properties
+         playerInfoUpdate.write(Types.VAR_INT, clientPlayer.javaGameMode().ordinal()); // game mode
+         playerInfoUpdate.send(BedrockProtocol.class);
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/packet/LoginPackets.java b/src/main/java/net/raphimc/viabedrock/protocol/packet/LoginPackets.java
+index 4795de039ea363eab449f070591d3f456723a89d..77b05f6744ff3ff33a4f242ecb9d6834c60d6740 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/packet/LoginPackets.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/packet/LoginPackets.java
+@@ -29,7 +29,6 @@ import io.jsonwebtoken.Jws;
+ import io.jsonwebtoken.JwtException;
+ import io.jsonwebtoken.Jwts;
+ import net.raphimc.viabedrock.api.util.CryptUtil;
+-import net.raphimc.viabedrock.api.util.Fnv1;
+ import net.raphimc.viabedrock.protocol.BedrockProtocol;
+ import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
+ import net.raphimc.viabedrock.protocol.ServerboundBedrockPackets;
+@@ -38,6 +37,7 @@ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.PacketCompre
+ import net.raphimc.viabedrock.protocol.provider.NettyPipelineProvider;
+ import net.raphimc.viabedrock.protocol.provider.SkinProvider;
+ import net.raphimc.viabedrock.protocol.storage.AuthData;
++import net.raphimc.viabedrock.protocol.storage.BedrockClientSettingsStorage;
+ import net.raphimc.viabedrock.protocol.storage.HandshakeStorage;
+ import net.raphimc.viabedrock.protocol.types.BedrockTypes;
+ 
+@@ -48,6 +48,7 @@ import java.nio.charset.StandardCharsets;
+ import java.security.*;
+ import java.util.Base64;
+ import java.util.UUID;
++import java.util.concurrent.ThreadLocalRandom;
+ 
+ public final class LoginPackets {
+ 
+@@ -114,6 +115,10 @@ public final class LoginPackets {
+                 wrapper.user().put(AuthData.createSelfSigned(javaUsername));
+             }
+             final AuthData authData = wrapper.user().get(AuthData.class);
++            final BedrockClientSettingsStorage settings = wrapper.user().has(BedrockClientSettingsStorage.class)
++                    ? wrapper.user().get(BedrockClientSettingsStorage.class)
++                    : authData.getClientSettings() != null ? authData.getClientSettings() : new BedrockClientSettingsStorage();
++            wrapper.user().put(settings);
+             final ProtocolInfo protocolInfo = wrapper.user().getProtocolInfo();
+             protocolInfo.setUsername(authData.getDisplayName());
+             protocolInfo.setUuid(UUID.nameUUIDFromBytes(("pocket-auth-1-xuid:" + authData.getXuid()).getBytes(StandardCharsets.UTF_8)));
+@@ -123,9 +128,7 @@ public final class LoginPackets {
+             if (authData.getSelfSignedId() == null) {
+                 authData.setSelfSignedId(protocolInfo.getUuid()); // Not correct, but should be fine for most cases
+             }
+-            if (authData.getClientRandomId() == null) {
+-                authData.setClientRandomId(Fnv1.fnv1_64(authData.getSelfSignedId().toString().getBytes(StandardCharsets.UTF_8))); // Not correct, but should be fine for most cases
+-            }
++            authData.setClientRandomId(settings.clientRandomId() != 0 ? settings.clientRandomId() : ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE));
+             if (authData.getSkinJwt() == null) {
+                 final KeyPair sessionKeyPair = authData.getSessionKeyPair();
+                 authData.setSkinJwt(Jwts.builder()
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/packet/OtherPlayerPackets.java b/src/main/java/net/raphimc/viabedrock/protocol/packet/OtherPlayerPackets.java
+index 101cebaf5ed7484975a7ab599b9a0e5c4f8f359b..d7a14b1d83af030a20c4e172525a0be7b3934836 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/packet/OtherPlayerPackets.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/packet/OtherPlayerPackets.java
+@@ -38,6 +38,7 @@ import net.raphimc.viabedrock.api.util.PacketFactory;
+ import net.raphimc.viabedrock.api.util.StringUtil;
+ import net.raphimc.viabedrock.protocol.BedrockProtocol;
+ import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
+ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.GameType;
+ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.PositionMode;
+ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.PlayerLocationPacketType;
+@@ -61,6 +62,7 @@ import net.raphimc.viabedrock.protocol.storage.GameSessionStorage;
+ import net.raphimc.viabedrock.protocol.storage.PlayerListStorage;
+ import net.raphimc.viabedrock.protocol.storage.PlayerPredictionStorage;
+ import net.raphimc.viabedrock.protocol.storage.PlayerWaypointTracker;
++import net.raphimc.viabedrock.protocol.storage.ScoreboardTracker;
+ import net.raphimc.viabedrock.protocol.types.BedrockTypes;
+ 
+ import java.util.UUID;
+@@ -113,7 +115,22 @@ public final class OtherPlayerPackets {
+             final String deviceId = wrapper.read(BedrockTypes.STRING); // device id
+             final int buildPlatform = wrapper.read(BedrockTypes.INT_LE); // build platform
+ 
+-            final PlayerEntity entity = entityTracker.addEntity(new PlayerEntity(wrapper.user(), entityRuntimeId, entityTracker.getNextJavaEntityId(), uuid, abilities));
++            final PlayerListStorage playerList = wrapper.user().get(PlayerListStorage.class);
++            final var listed = playerList.getPlayer(uuid);
++            final String listedName = listed != null && listed.key() == abilities.entityUniqueId() ? StringUtil.cleanPlayerName(listed.value()) : "";
++            final String name = listedName.isEmpty() ? StringUtil.cleanPlayerName(username) : listedName;
++            String profileSource = name;
++            if (profileSource.isEmpty()) {
++                for (EntityData data : entityData) {
++                    if (data.id() == ActorDataIds.NAME.getValue() && data.getValue() instanceof String tag) {
++                        profileSource = StringUtil.cleanPlayerName(tag);
++                        break;
++                    }
++                }
++            }
++            final String profileName = playerList.getOrCreateJavaProfileName(uuid, profileSource);
++            final PlayerEntity entity = new PlayerEntity(wrapper.user(), entityRuntimeId, entityTracker.getNextJavaEntityId(), uuid, abilities);
++            entity.setName(name);
+             // AddPlayer supplies feet rather than MovePlayer's eye origin.
+             entity.setJavaPosition(position);
+             entity.setRotation(rotation);
+@@ -131,19 +148,25 @@ public final class OtherPlayerPackets {
+                 javaPosition = position;
+                 velocity = motion;
+             }
+-            entity.updateName(username);
+-            wrapper.user().get(PlayerListStorage.class).setGameType(uuid, abilities.entityUniqueId(), gameType);
++            entityTracker.addEntity(entity);
++            playerList.setGameType(uuid, abilities.entityUniqueId(), gameType);
++            wrapper.user().get(ScoreboardTracker.class).updatePlayerEntries(wrapper.user(), abilities.entityUniqueId());
+ 
++            final boolean needsProfile = listed == null;
+             final PacketWrapper playerInfoUpdate = PacketWrapper.create(ClientboundPackets26_3.PLAYER_INFO_UPDATE, wrapper.user());
+-            playerInfoUpdate.write(Types.PROFILE_ACTIONS_ENUM1_21_4, BitSets.create(8, PlayerInfoUpdateAction.ADD_PLAYER, PlayerInfoUpdateAction.UPDATE_GAME_MODE)); // actions
++            playerInfoUpdate.write(Types.PROFILE_ACTIONS_ENUM1_21_4, needsProfile
++                    ? BitSets.create(8, PlayerInfoUpdateAction.ADD_PLAYER, PlayerInfoUpdateAction.UPDATE_GAME_MODE)
++                    : BitSets.create(8, PlayerInfoUpdateAction.UPDATE_GAME_MODE));
+             playerInfoUpdate.write(Types.VAR_INT, 1); // length
+             playerInfoUpdate.write(Types.UUID, uuid); // uuid
+-            playerInfoUpdate.write(Types.STRING, StringUtil.encodeUuid(uuid)); // username
+-            playerInfoUpdate.write(Types.PROFILE_PROPERTY_ARRAY, new GameProfile.Property[]{
+-                new GameProfile.Property("platform_online_id", platformOnlineId),
+-                new GameProfile.Property("device_id", deviceId),
+-                new GameProfile.Property("device_os", Integer.toString(buildPlatform))
+-            }); // properties
++            if (needsProfile) {
++                playerInfoUpdate.write(Types.STRING, profileName); // username
++                playerInfoUpdate.write(Types.PROFILE_PROPERTY_ARRAY, new GameProfile.Property[]{
++                    new GameProfile.Property("platform_online_id", platformOnlineId),
++                    new GameProfile.Property("device_id", deviceId),
++                    new GameProfile.Property("device_os", Integer.toString(buildPlatform))
++                }); // properties
++            }
+             playerInfoUpdate.write(Types.VAR_INT, GameTypeRewriter.getEffectiveGameMode(gameType, gameSession.getLevelGameType()).ordinal()); // game mode
+             playerInfoUpdate.send(BedrockProtocol.class);
+ 
+@@ -169,6 +192,7 @@ public final class OtherPlayerPackets {
+             setEquipment.send(BedrockProtocol.class);
+ 
+             entity.sendInitialEntityData();
++            entity.sendAttribute("minecraft:health");
+             entity.updateEntityData(entityData, entityProperties);
+             for (EntityLink link : links) {
+                 entityTracker.applyEntityLink(link);
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/provider/SkinProvider.java b/src/main/java/net/raphimc/viabedrock/protocol/provider/SkinProvider.java
+index e01068984b08ccf6b974c94b9526be40a32346ad..f7d21d56cbb1f8c91956188ae686e6262f742e03 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/provider/SkinProvider.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/provider/SkinProvider.java
+@@ -28,12 +28,10 @@ import net.raphimc.viabedrock.protocol.BedrockProtocol;
+ import net.raphimc.viabedrock.protocol.data.DataValues;
+ import net.raphimc.viabedrock.protocol.data.ProtocolConstants;
+ import net.raphimc.viabedrock.protocol.data.enums.bedrock.MemoryTier;
+-import net.raphimc.viabedrock.protocol.data.enums.bedrock.UiProfile;
+-import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.BuildPlatform;
+ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.GraphicsMode;
+-import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.InputMode;
+ import net.raphimc.viabedrock.protocol.model.SkinData;
+ import net.raphimc.viabedrock.protocol.storage.AuthData;
++import net.raphimc.viabedrock.protocol.storage.BedrockClientSettingsStorage;
+ import net.raphimc.viabedrock.protocol.storage.ChannelStorage;
+ import net.raphimc.viabedrock.protocol.storage.NativeSkinStorage;
+ import net.raphimc.viabedrock.protocol.storage.SkinChangeStorage;
+@@ -50,6 +48,7 @@ public class SkinProvider implements Provider {
+ 
+     public Map<String, Object> getClientPlayerSkin(final UserConnection user) {
+         final AuthData authData = user.get(AuthData.class);
++        final BedrockClientSettingsStorage settings = user.get(BedrockClientSettingsStorage.class);
+         final Map<String, Object> claims = new HashMap<>();
+ 
+         { // Skin claims
+@@ -57,7 +56,7 @@ public class SkinProvider implements Provider {
+             final BufferedImage skin = skinPackContent.getImage("steve.png").getImage();
+             final JsonObject skinGeometry = skinPackContent.getSortedJson("geometry.json");
+ 
+-            claims.put("SkinId", UUID.randomUUID().toString());
++            claims.put("SkinId", settings.skinId().isEmpty() ? UUID.randomUUID().toString() : settings.skinId());
+             claims.put("SkinData", Base64.getEncoder().encodeToString(ImageType.getImageData(skin)));
+             claims.put("SkinImageWidth", skin.getWidth());
+             claims.put("SkinImageHeight", skin.getHeight());
+@@ -85,25 +84,25 @@ public class SkinProvider implements Provider {
+         { // Session claims
+             final HandshakeStorage handshakeStorage = user.get(HandshakeStorage.class);
+             claims.put("ServerAddress", handshakeStorage.hostname() + ":" + handshakeStorage.port());
+-            claims.put("ThirdPartyName", user.getProtocolInfo().getUsername());
++            claims.put("ThirdPartyName", settings.thirdPartyName().isEmpty() ? user.getProtocolInfo().getUsername() : settings.thirdPartyName());
+         }
+         { // Client claims
+             claims.put("GameVersion", ProtocolConstants.BEDROCK_VERSION_NAME);
+-            claims.put("LanguageCode", "en_US");
++            claims.put("LanguageCode", settings.languageCode());
+             claims.put("GraphicsMode", GraphicsMode.Fancy.getValue());
+             claims.put("GuiScale", -1);
+-            claims.put("UIProfile", UiProfile.Classic.getValue());
++            claims.put("UIProfile", settings.uiProfile().getValue());
+             claims.put("ClientRandomId", authData.getClientRandomId());
+-            claims.put("SelfSignedId", authData.getSelfSignedId());
++            claims.put("SelfSignedId", settings.selfSignedId() != null ? settings.selfSignedId() : authData.getSelfSignedId());
+             claims.put("IsEditorMode", false);
+             claims.put("FilterProfanity", false);
+         }
+         { // Device claims
+-            claims.put("DeviceId", authData.getDeviceId().toString().replace("-", ""));
+-            claims.put("DeviceModel", "MS-7E51 Micro-Star International Co., Ltd. (Unknown)");
+-            claims.put("DeviceOS", BuildPlatform.Win32.getValue());
+-            claims.put("CurrentInputMode", InputMode.Mouse.getValue());
+-            claims.put("DefaultInputMode", InputMode.Mouse.getValue());
++            claims.put("DeviceId", settings.deviceId() != null ? settings.deviceId() : authData.getDeviceId().toString().replace("-", ""));
++            claims.put("DeviceModel", settings.deviceModel());
++            claims.put("DeviceOS", settings.devicePlatform().getValue());
++            claims.put("CurrentInputMode", settings.inputMode().getValue());
++            claims.put("DefaultInputMode", settings.inputMode().getValue());
+         }
+         { // Hardware claims
+             claims.put("MemoryTier", MemoryTier.SuperHigh.ordinal());
+@@ -112,13 +111,13 @@ public class SkinProvider implements Provider {
+         }
+         { // Platform claims
+             claims.put("PlatformType", 0);
+-            claims.put("PlatformOfflineId", "");
+-            claims.put("PlatformOnlineId", "");
++            claims.put("PlatformOfflineId", settings.platformOfflineId());
++            claims.put("PlatformOnlineId", settings.platformOnlineId());
+         }
+         { // @since 26.40
+             claims.put("ClientEditorConnectionIntent", 0);
+             claims.put("ClientIsEditorCapable", false);
+-            claims.put("ProfileHash", "");
++            claims.put("ProfileHash", settings.profileHash());
+         }
+ 
+         return claims;
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/rewriter/EntityMetadataRewriter.java b/src/main/java/net/raphimc/viabedrock/protocol/rewriter/EntityMetadataRewriter.java
+index 6b5f9196aabb3ba27f49fbe8649b6c9a1f21fa9f..ee3da78a1f43a008e8dcc9a3984bc4458126ab7e 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/rewriter/EntityMetadataRewriter.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/rewriter/EntityMetadataRewriter.java
+@@ -45,6 +45,7 @@ import net.raphimc.viabedrock.api.model.entity.CustomEntity;
+ import net.raphimc.viabedrock.api.model.entity.ArmadilloEntity;
+ import net.raphimc.viabedrock.api.model.entity.Entity;
+ import net.raphimc.viabedrock.api.model.entity.LivingEntity;
++import net.raphimc.viabedrock.api.model.entity.PlayerEntity;
+ import net.raphimc.viabedrock.api.util.TextUtil;
+ import net.raphimc.viabedrock.protocol.BedrockProtocol;
+ import net.raphimc.viabedrock.protocol.data.enums.bedrock.ActorDataIds;
+@@ -89,6 +90,11 @@ public final class EntityMetadataRewriter {
+ 
+         switch (id) {
+             case NAME -> {
++                if (entity instanceof PlayerEntity player) {
++                    javaEntityData.add(player.javaNameData());
++                    updateNameVisibility(entity, javaEntityData);
++                    break;
++                }
+                 if (!shouldTranslateName(entity)) {
+                     break;
+                 }
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/storage/AuthData.java b/src/main/java/net/raphimc/viabedrock/protocol/storage/AuthData.java
+index b15cd6aceb647fd3dafd4960d8472b22605dcd61..43d15b16b5e6d94b03c9b16f62cd3d4417c9509d 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/storage/AuthData.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/storage/AuthData.java
+@@ -43,6 +43,7 @@ public class AuthData implements StorableObject {
+     private UUID selfSignedId;
+     private Long clientRandomId;
+     private String skinJwt;
++    private BedrockClientSettingsStorage clientSettings;
+ 
+     public AuthData(final String multiplayerToken, final KeyPair sessionKeyPair) {
+         this.multiplayerToken = multiplayerToken;
+@@ -62,12 +63,14 @@ public class AuthData implements StorableObject {
+ 
+     /** Creates one offline identity for transport signaling and the subsequent game login. */
+     public static AuthData createSelfSigned(final String username) {
++        final BedrockClientSettingsStorage settings = new BedrockClientSettingsStorage();
+         final Instant now = Instant.now();
+         final KeyPair sessionKeyPair = CryptUtil.generateEcdsa384KeyPair();
+         final String encodedPublicKey = Base64.getEncoder().encodeToString(sessionKeyPair.getPublic().getEncoded());
+         final long rawXuid = Fnv1.fnv1_64(username.getBytes(StandardCharsets.UTF_8));
+-        final String xuid = String.valueOf(Math.abs(rawXuid));
+-        final UUID selfSignedId = UUID.nameUUIDFromBytes(("pocket-auth-1-xuid:" + xuid).getBytes(StandardCharsets.UTF_8));
++        final String xuid = settings.offlineXuid().isEmpty() ? String.valueOf(Math.abs(rawXuid)) : settings.offlineXuid();
++        final UUID selfSignedId = settings.selfSignedId() != null ? settings.selfSignedId()
++                : UUID.nameUUIDFromBytes(("pocket-auth-1-xuid:" + xuid).getBytes(StandardCharsets.UTF_8));
+         final String multiplayerToken = Jwts.builder()
+             .signWith(sessionKeyPair.getPrivate(), Jwts.SIG.ES384)
+             .header().add("x5u", encodedPublicKey).and()
+@@ -85,10 +88,15 @@ public class AuthData implements StorableObject {
+             .expiration(Date.from(now.plus(365, ChronoUnit.DAYS)))
+             .compact();
+         final AuthData authData = new AuthData(multiplayerToken, sessionKeyPair);
++        authData.clientSettings = settings;
+         authData.setSelfSignedId(selfSignedId);
+         return authData;
+     }
+ 
++    public BedrockClientSettingsStorage getClientSettings() {
++        return this.clientSettings;
++    }
++
+     public String getMultiplayerToken() {
+         return this.multiplayerToken;
+     }
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/storage/BedrockClientSettingsStorage.java b/src/main/java/net/raphimc/viabedrock/protocol/storage/BedrockClientSettingsStorage.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..aff577a7db5cbd40f01217c9afc0619c9c8a90b6
+--- /dev/null
++++ b/src/main/java/net/raphimc/viabedrock/protocol/storage/BedrockClientSettingsStorage.java
+@@ -0,0 +1,50 @@
++package net.raphimc.viabedrock.protocol.storage;
++
++import com.viaversion.viaversion.api.connection.StorableObject;
++import net.raphimc.viabedrock.api.ViaBedrockClientSettings;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.UiProfile;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.BuildPlatform;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.ClientPlayMode;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.InputMode;
++import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.NewInteractionModel;
++
++import java.util.UUID;
++
++public record BedrockClientSettingsStorage(BuildPlatform devicePlatform, String deviceModel, UiProfile uiProfile, InputMode inputMode,
++                                           ClientPlayMode playMode, NewInteractionModel interactionModel, String deviceId,
++                                           UUID selfSignedId, long clientRandomId, String offlineXuid, String platformOnlineId,
++                                           String platformOfflineId, String thirdPartyName, String languageCode, String skinId,
++                                           String profileHash) implements StorableObject {
++
++    public BedrockClientSettingsStorage() {
++        this(ViaBedrockClientSettings.isSpoofEnabled());
++    }
++
++    private BedrockClientSettingsStorage(final boolean spoofEnabled) {
++        this(spoofEnabled ? ViaBedrockClientSettings.getDevicePlatform() : BuildPlatform.Win32,
++                spoofEnabled ? ViaBedrockClientSettings.getDeviceModel() : "MS-7E51 Micro-Star International Co., Ltd. (Unknown)",
++                spoofEnabled ? ViaBedrockClientSettings.getUiProfile() : UiProfile.Classic,
++                spoofEnabled ? ViaBedrockClientSettings.getInputMode() : InputMode.Mouse,
++                spoofEnabled ? ViaBedrockClientSettings.getPlayMode() : ClientPlayMode.Screen,
++                spoofEnabled ? ViaBedrockClientSettings.getInteractionModel() : NewInteractionModel.Touch,
++                spoofEnabled ? formatDeviceId(ViaBedrockClientSettings.getDevicePlatform()) : null,
++                spoofEnabled ? ViaBedrockClientSettings.getSelfSignedId() : null,
++                spoofEnabled ? ViaBedrockClientSettings.getSpoofedClientRandomId() : 0,
++                spoofEnabled ? ViaBedrockClientSettings.getOfflineXuid() : "",
++                spoofEnabled ? ViaBedrockClientSettings.getPlatformOnlineId() : "",
++                spoofEnabled ? ViaBedrockClientSettings.getPlatformOfflineId() : "",
++                spoofEnabled ? ViaBedrockClientSettings.getThirdPartyName() : "",
++                spoofEnabled ? ViaBedrockClientSettings.getLanguageCode() : "en_US",
++                spoofEnabled ? ViaBedrockClientSettings.getSkinId() : "",
++                spoofEnabled ? ViaBedrockClientSettings.getProfileHash() : "");
++    }
++
++    private static String formatDeviceId(final BuildPlatform platform) {
++        final String override = ViaBedrockClientSettings.getDeviceIdOverride();
++        if (!override.isEmpty()) {
++            return override;
++        }
++        return ViaBedrockClientSettings.formatDeviceId(platform, ViaBedrockClientSettings.getSpoofedDeviceId());
++    }
++
++}
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/storage/EntityTracker.java b/src/main/java/net/raphimc/viabedrock/protocol/storage/EntityTracker.java
+index 36f0dab4466c5cb023313d10b129c0799a409ccb..89a42e45f5ec4b32597af9c5ccb2bcd1e0ec98b5 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/storage/EntityTracker.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/storage/EntityTracker.java
+@@ -162,6 +162,9 @@ public class EntityTracker extends StoredObject {
+             throw new IllegalArgumentException("Cannot remove client player entity");
+         }
+ 
++        if (this.entities.get(entity.uniqueId()) != entity) {
++            return;
++        }
+         this.entities.remove(entity.uniqueId());
+         final InventoryTracker inventory = this.user().get(InventoryTracker.class);
+         if (inventory != null) {
+@@ -172,9 +175,16 @@ public class EntityTracker extends StoredObject {
+         if (npcDialogue != null && npcDialogue.close(entity.uniqueId())) {
+             NpcDialoguePackets.closeScreen(this.user(), conversation.responseIdentifier());
+         }
+-        this.runtimeIdToUniqueId.remove(entity.runtimeId());
++        final Long runtimeUniqueId = this.runtimeIdToUniqueId.get(entity.runtimeId());
++        if (runtimeUniqueId != null && runtimeUniqueId.longValue() == entity.uniqueId()) {
++            this.runtimeIdToUniqueId.remove(entity.runtimeId());
++        }
+         for (int part = 0; part <= javaPartCount(entity.javaType()); part++) {
+-            this.javaIdToUniqueId.remove(entity.javaId() + part);
++            final int javaId = entity.javaId() + part;
++            final Long javaUniqueId = this.javaIdToUniqueId.get(javaId);
++            if (javaUniqueId != null && javaUniqueId.longValue() == entity.uniqueId()) {
++                this.javaIdToUniqueId.remove(javaId);
++            }
+         }
+         this.pendingEntityLinks.keySet().removeIf(key -> key.vehicleId() == entity.uniqueId()
+                 || key.passengerId() == entity.uniqueId());
+@@ -192,6 +202,18 @@ public class EntityTracker extends StoredObject {
+             this.clientPlayerEntity.dismountVehicle(entity);
+         }
+         entity.remove();
++        if (entity instanceof PlayerEntity) {
++            this.user().get(ScoreboardTracker.class).updatePlayerEntries(this.user(), entity.uniqueId());
++        }
++    }
++
++    public boolean hasPlayer(final UUID uuid) {
++        for (Entity entity : this.entities.values()) {
++            if (entity instanceof PlayerEntity && entity.javaUuid().equals(uuid)) {
++                return true;
++            }
++        }
++        return false;
+     }
+ 
+     public void applyEntityLink(final EntityLink link) {
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/storage/PlayerListStorage.java b/src/main/java/net/raphimc/viabedrock/protocol/storage/PlayerListStorage.java
+index e0da8572243af4b2b77374dcda3bed20e408c254..f2c05fa4351ae1d185de38cf9d706b8d3b5d22b0 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/storage/PlayerListStorage.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/storage/PlayerListStorage.java
+@@ -24,12 +24,17 @@ import net.raphimc.viabedrock.protocol.data.enums.java.generated.GameMode;
+ import net.raphimc.viabedrock.protocol.rewriter.GameTypeRewriter;
+ 
+ import java.util.HashMap;
++import java.util.HashSet;
++import java.util.Locale;
+ import java.util.Map;
++import java.util.Set;
+ import java.util.UUID;
+ 
+ public class PlayerListStorage implements StorableObject {
+ 
+     private final Map<UUID, Pair<Long, String>> playerList = new HashMap<>();
++    private final Map<UUID, String> javaProfileNames = new HashMap<>();
++    private final Set<String> usedJavaProfileNames = new HashSet<>();
+ 
+     private final Map<UUID, PlayerGameType> gameTypes = new HashMap<>();
+ 
+@@ -68,6 +73,33 @@ public class PlayerListStorage implements StorableObject {
+         return updates;
+     }
+ 
++    public String getOrCreateJavaProfileName(final UUID uuid, final String name) {
++        final String previous = this.javaProfileNames.get(uuid);
++        if (previous != null) {
++            return previous;
++        }
++        final String base = name.isEmpty() ? "Bedrock" : name;
++        String candidate = limitProfileName(base, 16);
++        for (int suffix = 2; !this.usedJavaProfileNames.add(candidate.toLowerCase(Locale.ROOT)); suffix++) {
++            final String tail = "_" + suffix;
++            candidate = limitProfileName(base, 16 - tail.length()) + tail;
++        }
++        this.javaProfileNames.put(uuid, candidate);
++        return candidate;
++    }
++
++    public String getJavaProfileName(final UUID uuid) {
++        return this.javaProfileNames.get(uuid);
++    }
++
++    private static String limitProfileName(final String name, final int maxLength) {
++        if (name.length() <= maxLength) {
++            return name;
++        }
++        final int end = Character.isHighSurrogate(name.charAt(maxLength - 1)) ? maxLength - 1 : maxLength;
++        return name.substring(0, end);
++    }
++
+     public boolean containsPlayer(final UUID uuid) {
+         return this.playerList.containsKey(uuid);
+     }
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/storage/ScoreboardTracker.java b/src/main/java/net/raphimc/viabedrock/protocol/storage/ScoreboardTracker.java
+index 9635c03952aec91052d85f687059a5210c4d8a2e..b9e4d024d548bda6ec7bbd2ce2edaa2ee7b856bc 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/storage/ScoreboardTracker.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/storage/ScoreboardTracker.java
+@@ -17,10 +17,12 @@
+  */
+ package net.raphimc.viabedrock.protocol.storage;
+ 
++import com.viaversion.viaversion.api.connection.UserConnection;
+ import com.viaversion.viaversion.api.connection.StorableObject;
+ import com.viaversion.viaversion.util.Pair;
+ import net.raphimc.viabedrock.api.model.scoreboard.ScoreboardEntry;
+ import net.raphimc.viabedrock.api.model.scoreboard.ScoreboardObjective;
++import net.raphimc.viabedrock.protocol.packet.HudPackets;
+ 
+ import java.util.HashMap;
+ import java.util.Map;
+@@ -72,15 +74,18 @@ public class ScoreboardTracker implements StorableObject {
+         return null;
+     }
+ 
+-    public Pair<ScoreboardObjective, ScoreboardEntry> getEntryForPlayer(final long entityUniqueId) {
++    public void updatePlayerEntries(final UserConnection user, final long entityUniqueId) {
++        boolean sidebarChanged = false;
+         for (ScoreboardObjective objective : this.objectives.values()) {
+             final ScoreboardEntry entry = objective.getEntryForPlayer(entityUniqueId);
+             if (entry != null) {
+-                return new Pair<>(objective, entry);
++                objective.updateEntry(user, entry);
++                sidebarChanged |= objective == this.sidebar();
+             }
+         }
+-
+-        return null;
++        if (sidebarChanged) {
++            HudPackets.sidebarChanged(user);
++        }
+     }
+ 
+ }
