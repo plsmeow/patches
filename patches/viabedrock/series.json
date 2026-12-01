@@ -2259,6 +2259,10 @@
     {
       "file": "0210-restore-lz4-support-for-older-cpus.patch",
       "reason": "Keep the local stack compatible with older CPUs: lz4-java 1.14.1 restores the native x86-64 baseline and avoids SIGILL during xxHash initialization."
+    },
+    {
+      "file": "0211-translate-geyser-cooldown-to-java-attack-indicator.patch",
+      "reason": "Port the local fork's Geyser cooldown handling to the native Java attack indicator, including adaptive attack speed and compatibility with hidden resource-pack tips."
     }
   ]
 }

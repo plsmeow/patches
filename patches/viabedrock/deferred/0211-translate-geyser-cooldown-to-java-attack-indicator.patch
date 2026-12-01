@@ -1,0 +1,208 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: plsmeow <fireping2011@gmail.com>
+Date: Tue, 1 Dec 2026 18:49:39 +0500
+Subject: [PATCH] fix(player): translate Geyser cooldown to the Java attack
+ indicator
+
+Port the local Geyser resource-pack cooldown handling and adaptive attack speed.
+Consume recognized cooldown tips before the resource-pack tip visibility filter and preserve normal tip handling.
+Use the tracked attack speed when initializing the Java player.
+---
+ .../api/model/entity/ClientPlayerEntity.java  | 49 +++++++++++++++++++
+ .../protocol/packet/ChatPackets.java          | 31 ++++++++++++
+ .../protocol/packet/JoinPackets.java          |  9 +---
+ .../protocol/packet/TipTextPacketTest.java    |  6 +++
+ 4 files changed, 87 insertions(+), 8 deletions(-)
+
+diff --git a/src/main/java/net/raphimc/viabedrock/api/model/entity/ClientPlayerEntity.java b/src/main/java/net/raphimc/viabedrock/api/model/entity/ClientPlayerEntity.java
+index e17c67a7..5ef52185 100644
+--- a/src/main/java/net/raphimc/viabedrock/api/model/entity/ClientPlayerEntity.java
++++ b/src/main/java/net/raphimc/viabedrock/api/model/entity/ClientPlayerEntity.java
+@@ -71,6 +71,9 @@ import java.util.logging.Level;
+ public class ClientPlayerEntity extends PlayerEntity {
+ 
+     private static final float SPRINT_SPEED_BOOST = 0.3F;
++    private static final double BEDROCK_ATTACK_SPEED = 20D;
++    private static final double JAVA_ATTACK_SPEED = 4D;
++    private static final double GEYSER_COOLDOWN_STEPS = 16D;
+ 
+     private final AtomicInteger teleportId = new AtomicInteger(1);
+     private final GameSessionStorage gameSession;
+@@ -124,6 +127,10 @@ public class ClientPlayerEntity extends PlayerEntity {
+     private BlockBreakingInfo completedBlockBreaking;
+     private boolean nativeMiningInput;
+     private boolean closingCompletedBlockBreak;
++    private double javaAttackSpeed = BEDROCK_ATTACK_SPEED;
++    private int geyserCooldownProgress = -1;
++    private int geyserCooldownSample;
++    private long geyserCooldownSampleTime;
+ 
+     public ClientPlayerEntity(final UserConnection user, final long runtimeId, final UUID javaUuid, final PlayerAbilities abilities) {
+         super(user, runtimeId, 1, javaUuid, abilities);
+@@ -177,6 +184,48 @@ public class ClientPlayerEntity extends PlayerEntity {
+         }
+     }
+ 
++    public void updateGeyserAttackCooldown(final int progress) {
++        if (progress == -1) {
++            this.geyserCooldownProgress = -1;
++            return;
++        }
++        if (progress == this.geyserCooldownProgress) {
++            return;
++        }
++
++        final long now = System.nanoTime();
++        if (this.geyserCooldownProgress == -1 || progress < this.geyserCooldownProgress) {
++            if (this.geyserCooldownSampleTime == 0L) {
++                this.javaAttackSpeed = JAVA_ATTACK_SPEED;
++                this.sendJavaAttackSpeed();
++            }
++            this.geyserCooldownSample = progress;
++            this.geyserCooldownSampleTime = now;
++        } else {
++            final int steps = progress - this.geyserCooldownSample;
++            final long elapsed = now - this.geyserCooldownSampleTime;
++            if (steps >= 4 && elapsed >= 50_000_000L) {
++                final double speedPerStep = 1_000_000_000D / (GEYSER_COOLDOWN_STEPS * elapsed);
++                final double speed = Math.min(BEDROCK_ATTACK_SPEED, steps * speedPerStep);
++                if (Math.abs(this.javaAttackSpeed - speed) > Math.max(0.25D, speedPerStep)) {
++                    this.javaAttackSpeed = speed;
++                    this.sendJavaAttackSpeed();
++                }
++            }
++        }
++        this.geyserCooldownProgress = progress;
++    }
++
++    public void sendJavaAttackSpeed() {
++        final PacketWrapper attributes = PacketWrapper.create(ClientboundPackets26_3.UPDATE_ATTRIBUTES, this.user);
++        attributes.write(Types.VAR_INT, this.javaId());
++        attributes.write(Types.VAR_INT, 1);
++        attributes.write(Types.VAR_INT, BedrockProtocol.MAPPINGS.getJavaEntityAttributes().get(Attributes.ATTACK_SPEED));
++        attributes.write(Types.DOUBLE, this.javaAttackSpeed);
++        attributes.write(Types.VAR_INT, 0);
++        attributes.send(BedrockProtocol.class);
++    }
++
+     public void sendPlayerPositionPacketToClient(final Set<Relative> relatives) {
+         final PacketWrapper playerPosition = PacketWrapper.create(ClientboundPackets26_3.PLAYER_POSITION, this.user);
+         this.writePlayerPositionPacketToClient(playerPosition, relatives, true);
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/packet/ChatPackets.java b/src/main/java/net/raphimc/viabedrock/protocol/packet/ChatPackets.java
+index b21fbdfb..fe7bf7f0 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/packet/ChatPackets.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/packet/ChatPackets.java
+@@ -55,6 +55,9 @@ import java.util.logging.Level;
+ 
+ public final class ChatPackets {
+ 
++    private static final String GEYSER_COOLDOWN_PREFIX = "geyseropt:cooldown:";
++    private static final int NOT_GEYSER_COOLDOWN = -2;
++
+     private static final PacketHandler CHAT_COMMAND_HANDLER = new PacketHandlers() {
+         @Override
+         protected void register() {
+@@ -140,6 +143,14 @@ public final class ChatPackets {
+                             }
+                             case raw, systemMessage, tip -> {
+                                 String message = originalMessage = wrapper.read(BedrockTypes.STRING); // message
++                                if (type == TextPacketType.tip && !localize) {
++                                    final int progress = geyserCooldownProgress(message);
++                                    if (progress != NOT_GEYSER_COOLDOWN) {
++                                        wrapper.cancel();
++                                        wrapper.user().get(EntityTracker.class).getClientPlayer().updateGeyserAttackCooldown(progress);
++                                        return;
++                                    }
++                                }
+                                 if (type == TextPacketType.tip && hidesTip(wrapper.user())) {
+                                     wrapper.cancel();
+                                     return;
+@@ -318,6 +329,26 @@ public final class ChatPackets {
+         });
+     }
+ 
++    private static int geyserCooldownProgress(final String message) {
++        if (!message.startsWith(GEYSER_COOLDOWN_PREFIX)) {
++            return NOT_GEYSER_COOLDOWN;
++        }
++        final int offset = GEYSER_COOLDOWN_PREFIX.length();
++        final int length = message.length() - offset;
++        if (length == 3 && message.startsWith("non", offset)) {
++            return -1;
++        }
++        if ((length != 5 && length != 6) || (!message.startsWith("crs:", offset) && !message.startsWith("htb:", offset))) {
++            return NOT_GEYSER_COOLDOWN;
++        }
++        final char first = message.charAt(offset + 4);
++        if (length == 5) {
++            return first >= '0' && first <= '9' ? first - '0' : NOT_GEYSER_COOLDOWN;
++        }
++        final char last = message.charAt(offset + 5);
++        return first == '1' && last >= '0' && last <= '6' ? 10 + last - '0' : NOT_GEYSER_COOLDOWN;
++    }
++
+     private ChatPackets() {
+     }
+ 
+diff --git a/src/main/java/net/raphimc/viabedrock/protocol/packet/JoinPackets.java b/src/main/java/net/raphimc/viabedrock/protocol/packet/JoinPackets.java
+index c863b43e..67714095 100644
+--- a/src/main/java/net/raphimc/viabedrock/protocol/packet/JoinPackets.java
++++ b/src/main/java/net/raphimc/viabedrock/protocol/packet/JoinPackets.java
+@@ -53,7 +53,6 @@ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.*;
+ import net.raphimc.viabedrock.protocol.data.enums.java.GameEventType;
+ import net.raphimc.viabedrock.protocol.data.enums.java.Relative;
+ import net.raphimc.viabedrock.protocol.data.enums.java.generated.PlayerInfoUpdateAction;
+-import net.raphimc.viabedrock.protocol.data.generated.java.Attributes;
+ import net.raphimc.viabedrock.protocol.model.DimensionDefinition;
+ import net.raphimc.viabedrock.protocol.model.*;
+ import net.raphimc.viabedrock.protocol.rewriter.BlockStateRewriter;
+@@ -660,13 +659,7 @@ public final class JoinPackets {
+         initializeBorder.write(Types.VAR_INT, 0); // warning time
+         initializeBorder.send(BedrockProtocol.class);
+ 
+-        final PacketWrapper updateAttributes = PacketWrapper.create(ClientboundPackets26_3.UPDATE_ATTRIBUTES, user);
+-        updateAttributes.write(Types.VAR_INT, clientPlayer.javaId()); // entity id
+-        updateAttributes.write(Types.VAR_INT, 1); // attribute count
+-        updateAttributes.write(Types.VAR_INT, BedrockProtocol.MAPPINGS.getJavaEntityAttributes().get(Attributes.ATTACK_SPEED)); // attribute id
+-        updateAttributes.write(Types.DOUBLE, 20D); // base value
+-        updateAttributes.write(Types.VAR_INT, 0); // modifier count
+-        updateAttributes.send(BedrockProtocol.class);
++        clientPlayer.sendJavaAttackSpeed();
+ 
+         final PacketWrapper serverDifficulty = PacketWrapper.create(ClientboundPackets26_3.CHANGE_DIFFICULTY, user);
+         serverDifficulty.write(Types.VAR_INT, joinGameStorage.difficulty().getValue()); // difficulty
+diff --git a/src/test/java/net/raphimc/viabedrock/protocol/packet/TipTextPacketTest.java b/src/test/java/net/raphimc/viabedrock/protocol/packet/TipTextPacketTest.java
+index aa0d15d3..97bf9338 100644
+--- a/src/test/java/net/raphimc/viabedrock/protocol/packet/TipTextPacketTest.java
++++ b/src/test/java/net/raphimc/viabedrock/protocol/packet/TipTextPacketTest.java
+@@ -15,10 +15,12 @@ import io.netty.buffer.Unpooled;
+ import java.nio.charset.StandardCharsets;
+ import java.util.List;
+ import java.util.Map;
++import net.raphimc.viabedrock.api.model.entity.ClientPlayerEntity;
+ import net.raphimc.viabedrock.api.resourcepack.ui.JsonUiProgram;
+ import net.raphimc.viabedrock.protocol.BedrockProtocol;
+ import net.raphimc.viabedrock.protocol.ClientboundBedrockPackets;
+ import net.raphimc.viabedrock.protocol.data.enums.bedrock.generated.TextPacketType;
++import net.raphimc.viabedrock.protocol.storage.EntityTracker;
+ import net.raphimc.viabedrock.protocol.storage.ResourcePackStorage;
+ import net.raphimc.viabedrock.protocol.types.BedrockTypes;
+ import org.junit.jupiter.api.Test;
+@@ -40,6 +42,7 @@ final class TipTextPacketTest {
+                 """.getBytes(StandardCharsets.UTF_8));
+         final var user = user(new JsonUiProgram(NATIVE_HUD, List.of(geyser)));
+         assertTrue(translate(user, TextPacketType.tip, "geyseropt:cooldown:crs:3").isCancelled());
++        verify(user.get(EntityTracker.class).getClientPlayer()).updateGeyserAttackCooldown(3);
+ 
+         final var system = translate(user, TextPacketType.systemMessage, "Welcome");
+         assertFalse(system.isCancelled());
+@@ -58,6 +61,9 @@ final class TipTextPacketTest {
+         when(resources.getJsonUiProgram()).thenReturn(program);
+         final var user = mock(UserConnection.class);
+         doReturn(resources).when(user).get(ResourcePackStorage.class);
++        final var tracker = mock(EntityTracker.class);
++        doReturn(mock(ClientPlayerEntity.class)).when(tracker).getClientPlayer();
++        doReturn(tracker).when(user).get(EntityTracker.class);
+         return user;
+     }
+ 
